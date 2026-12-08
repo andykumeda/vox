@@ -86,6 +86,57 @@ final class MeetingAutoRecoveryTests: XCTestCase {
         XCTAssertEqual(saved.segments.map(\.text), ["recovered speech"])
     }
 
+    /// Silence followed by a tone, like a phone call's system stream that only
+    /// carries the call-ended cue.
+    private func writeSilenceThenTone(to url: URL, silence: Double, tone: Double) throws {
+        let rate = 44_100.0
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1))
+        let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: rate, AVNumberOfChannelsKey: 1])
+        let frames = AVAudioFrameCount((silence + tone) * rate)
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames))
+        buffer.frameLength = frames
+        let samples = try XCTUnwrap(buffer.floatChannelData?[0])
+        let toneStart = Int(silence * rate)
+        for i in 0..<Int(frames) {
+            samples[i] = i < toneStart ? 0 : Float(0.2 * sin(2 * Double.pi * 880 * Double(i) / rate))
+        }
+        try file.write(from: buffer)
+    }
+
+    private func recoverWithSystemTone(seconds tone: Double) async throws -> TranscriptSession {
+        var (old, _) = try failedMeeting()
+        old.sourceAvailability = [true, false, true]
+        try store.save(old)
+        let system = store.audioFile(id: old.id)
+        try FileManager.default.removeItem(at: system.appendingPathExtension("enc"))
+        try writeSilenceThenTone(to: system, silence: 10, tone: tone)
+        try MeetingAudioArchive.encrypt(source: system, destination: system.appendingPathExtension("enc"), key: key)
+        try FileManager.default.removeItem(at: system)
+        let phone = store.phoneFile(id: old.id)
+        try Data("synthetic phone".utf8).write(to: phone)
+        try MeetingAudioArchive.encrypt(source: phone, destination: phone.appendingPathExtension("enc"), key: key)
+        try FileManager.default.removeItem(at: phone)
+        let session = pipeline { url, _, _ in
+            if url.lastPathComponent.hasPrefix("audio") { return [] }
+            return [TranscriptSegment(startTime: 0, endTime: 1, text: "caller speech")]
+        }
+        try await session.recoverMeeting(id: old.id)
+        return try XCTUnwrap(store.load(id: old.id))
+    }
+
+    func testBriefCueOnOtherwiseSilentSystemStreamDoesNotBlockCompletion() async throws {
+        let saved = try await recoverWithSystemTone(seconds: 0.3)
+        XCTAssertEqual(saved.status, .completed)
+        XCTAssertEqual(saved.segments.map(\.text), ["caller speech"])
+        XCTAssertTrue(saved.captureWarnings.isEmpty)
+    }
+
+    func testLongerEmptySystemAudioStillMarksTranscriptIncomplete() async throws {
+        let saved = try await recoverWithSystemTone(seconds: 4)
+        XCTAssertEqual(saved.status, .failed)
+    }
+
     func testFailedRecoveryPreservesExistingTranscriptAndOriginalArchive() async throws {
         struct ProviderFailure: Error {}
         let (old, archive) = try failedMeeting()

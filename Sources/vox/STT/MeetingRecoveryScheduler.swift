@@ -11,6 +11,9 @@ final class MeetingRecoveryScheduler {
     private var nextAttempt: [UUID: TimeInterval] = [:]
     private var running = false
     private var timer: Task<Void, Never>?
+    /// Earliest time a meeting skipped by the last sweep becomes due, so the
+    /// timer can wake then instead of waiting a full interval from launch.
+    private(set) var nextDueTime: TimeInterval?
 
     init(session: MeetingTranscriptionSession, store: MeetingTranscriptStore,
          interval: @escaping () throws -> Double = { try ServiceConfiguration.number(.meetingRecoveryInterval) },
@@ -25,21 +28,28 @@ final class MeetingRecoveryScheduler {
         guard timer == nil else { return }
         do { try Self.cleanStaleScratch(in: store.rootDirectory) }
         catch { Self.warnAboutScratch() }
-        requestSweep()
         timer = Task { [weak self] in
+            await self?.sweep()
             while !Task.isCancelled {
                 guard let self else { return }
                 do {
                     let delay = try self.interval()
                     guard delay.isFinite, delay >= 60, delay <= Double(Int32.max) else { throw ServiceConfiguration.InvalidValue(key: .meetingRecoveryInterval) }
-                    try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-                    self.requestSweep()
+                    try await Task.sleep(nanoseconds: UInt64(self.wait(interval: delay) * 1_000_000_000))
+                    await self.sweep()
                 } catch { dlog("Meeting automatic recovery scheduler stopped: \(error)"); return }
             }
         }
     }
 
     func requestSweep() { Task { await sweep() } }
+
+    /// Sleep until the next periodic sweep or until a skipped meeting is due,
+    /// whichever comes first.
+    func wait(interval: Double) -> Double {
+        guard let due = nextDueTime else { return interval }
+        return min(interval, max(1, due - now()))
+    }
 
     func sweep() async {
         guard !running, !session.isActive else { return }
@@ -49,11 +59,17 @@ final class MeetingRecoveryScheduler {
             dlog("Invalid meeting automatic recovery interval; automatic recovery is paused.")
             return
         }
+        var earliestDue: TimeInterval?
+        defer { nextDueTime = earliestDue }
         for item in store.list() where item.status == .failed ||
             (item.status == .completed && !MeetingTranscriptStore.hasConfirmedTranscript(item) && item.sourceAvailability != nil && item.sourceOffsets != nil) {
             if Task.isCancelled || session.isActive { return }
             let persistedNext = item.recoveryAttemptAt.map { $0.timeIntervalSince1970 + delay } ?? 0
-            if max(nextAttempt[item.id] ?? 0, persistedNext) > now() { continue }
+            let due = max(nextAttempt[item.id] ?? 0, persistedNext)
+            if due > now() {
+                earliestDue = min(earliestDue ?? due, due)
+                continue
+            }
             let attemptTime = now()
             nextAttempt[item.id] = attemptTime + delay
             do { try await session.recoverMeeting(id: item.id, attemptedAt: Date(timeIntervalSince1970: attemptTime)) }

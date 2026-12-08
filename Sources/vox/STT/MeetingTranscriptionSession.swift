@@ -821,6 +821,8 @@ public final class MeetingTranscriptionSession {
                 }
                 if source == .local && segments.isEmpty && MeetingBackgroundAudio.matches(chunkURL) {
                     updateSession { $0.backgroundMicrophoneDetected = true }
+                } else if segments.isEmpty && Self.isBriefNonSpeechCue(audibleDuration: audibleDuration) {
+                    dlog("Meeting source \(source.rawValue) had only a brief cue (audible=\(audibleDuration)s) and no words — not treated as loss")
                 } else if shifted.isEmpty {
                     addCaptureWarning("One or more audio chunks produced no usable transcript; the recording is retained for review.")
                 }
@@ -890,6 +892,17 @@ public final class MeetingTranscriptionSession {
     /// matches. This is Whisper's hallucination signature on uniform/silent
     /// audio: identical short text repeated on a fixed time grid (e.g. one
     /// "I don't know." per second for an entire 5-minute mic chunk).
+    /// Longest whole-source audible span (including trim padding) that is
+    /// treated as a cue rather than speech when the provider returns no words.
+    /// Example: a phone call's system stream that is silent except for the
+    /// call-ended tone. Only the completeness check changes; a meeting whose
+    /// sources all return no words still fails.
+    static let briefCueMaxAudibleSeconds = 2.0
+
+    static func isBriefNonSpeechCue(audibleDuration: Double) -> Bool {
+        audibleDuration > 0 && audibleDuration <= briefCueMaxAudibleSeconds
+    }
+
     static func collapseRepetitionRuns(
         _ segments: [TranscriptSegment],
         minRun: Int,
@@ -1052,18 +1065,19 @@ public final class MeetingTranscriptionSession {
             let source: SegmentSource
             let shift: Double
             let speakerOffset: Int
+            let audibleDuration: Double
         }
         var jobs: [Job] = []
         if let url = systemURL {
             let prepped = await prepareForChunking(streamURL: url, baseShift: systemShift)
             if prepped.audibleDuration > 0 || systemShift == 0 {
-                jobs.append(Job(url: prepped.url, source: .remote, shift: prepped.shift, speakerOffset: 0))
+                jobs.append(Job(url: prepped.url, source: .remote, shift: prepped.shift, speakerOffset: 0, audibleDuration: prepped.audibleDuration))
             }
         }
         if let url = phoneURL {
             let prepped = await prepareForChunking(streamURL: url, baseShift: phoneShift)
             if prepped.audibleDuration > 0 || phoneShift == 0 {
-                jobs.append(Job(url: prepped.url, source: .remote, shift: prepped.shift, speakerOffset: 100))
+                jobs.append(Job(url: prepped.url, source: .remote, shift: prepped.shift, speakerOffset: 100, audibleDuration: prepped.audibleDuration))
             }
         }
         if let url = micURL {
@@ -1071,7 +1085,7 @@ public final class MeetingTranscriptionSession {
             if prepped.audibleDuration > 0 || micShift == 0 {
                 // Mic = you; collapse Deepgram's within-mic speakers to nil so
                 // the renderer shows "Microphone" rather than "Speaker N".
-                jobs.append(Job(url: prepped.url, source: .local, shift: prepped.shift, speakerOffset: -1))
+                jobs.append(Job(url: prepped.url, source: .local, shift: prepped.shift, speakerOffset: -1, audibleDuration: prepped.audibleDuration))
             }
         }
         guard !jobs.isEmpty else {
@@ -1123,6 +1137,8 @@ public final class MeetingTranscriptionSession {
             }
             if job.source == .local && tagged.isEmpty && MeetingBackgroundAudio.matches(job.url) {
                 updateSession { $0.backgroundMicrophoneDetected = true }
+            } else if tagged.isEmpty && Self.isBriefNonSpeechCue(audibleDuration: job.audibleDuration) {
+                dlog("Meeting source \(job.source.rawValue) had only a brief cue (audible=\(job.audibleDuration)s) and no words — not treated as loss")
             } else if tagged.isEmpty {
                 addCaptureWarning("One or more audio sources produced no usable transcript; the recording is retained for review.")
             }

@@ -112,6 +112,20 @@ final class MeetingRecoverySchedulerTests: XCTestCase {
         await session.waitForCompletion()
     }
     @MainActor
+    func testRestartWakesWhenSkippedMeetingBecomesDue() async throws {
+        let (id, _) = try failedMeeting()
+        var record = try XCTUnwrap(store.load(id: id))
+        record.recoveryAttemptAt = Date(timeIntervalSince1970: 1_000)
+        try store.save(record)
+        let session = pipeline { _, _, _ in XCTFail("Not due yet"); return [] }
+        let scheduler = MeetingRecoveryScheduler(session: session, store: store, interval: { 3600 }, now: { 3_400 })
+        XCTAssertEqual(scheduler.wait(interval: 3600), 3600)
+        await scheduler.sweep()
+        XCTAssertEqual(scheduler.nextDueTime, 4_600)
+        XCTAssertEqual(scheduler.wait(interval: 3600), 1_200, "Relaunch must not postpone a due retry by a full interval")
+    }
+
+    @MainActor
     func testRetryIntervalSurvivesSchedulerRestart() async throws {
         struct Outage: Error {}
         let (id, archive) = try failedMeeting()
