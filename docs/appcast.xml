@@ -6,6 +6,17 @@
         <description>Updates for Vox — push-to-talk dictation for macOS.</description>
         <language>en</language>
         <item>
+            <title>Vox 0.7.96</title>
+            <pubDate>Tue, 08 Dec 2026 02:30:56 GMT</pubDate>
+            <sparkle:version>120</sparkle:version>
+            <sparkle:shortVersionString>0.7.96</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul><li>Complete phone-call transcripts when system audio contains only a brief call-ended tone.</li><li>Retry a failed meeting as soon as it is due after Vox relaunches.</li></ul>]]></description>
+            <enclosure url="https://github.com/andykumeda/vox/releases/download/v0.7.96/Vox.dmg"
+                sparkle:edSignature="BCizdAfM8Fv2CtrsEPJleounbqryFAQ30JoMRfasa4d0Lk8EGRIScpSpCktA934wwAPC5QhaCcXIIJTyxZXJCg==" length="2880781"
+                type="application/octet-stream" />
+        </item>
+        <item>
             <title>Vox 0.7.95</title>
             <pubDate>Fri, 20 Nov 2026 22:12:19 GMT</pubDate>
             <sparkle:version>119</sparkle:version>
