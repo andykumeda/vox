@@ -85,6 +85,30 @@ Allowed states: `Not started`, `In progress`, `Blocked`, `Verified`, `Deployed`.
 
 ## Open review findings
 
+### Intermittent idle CPU usage — 2026-10-09
+
+- State: `Not started`. Owner: next macOS performance review.
+- User reported Vox among the top five CPU consumers at 30% or more on
+  AKsMini while only in the menu bar, without using dictation. The user later
+  confirmed that CPU usage had dropped. Duration and trigger are unknown.
+- Installed version: 0.7.71 / 95, PID 11857. Subsequent `top` measurements
+  showed 0–0.1% CPU with one brief 1.6% burst. A five-second `sample` mostly
+  showed event waits; it did not capture the reported high-CPU interval.
+- Review candidate: `MenuBarController.start()` calls `refreshIcon()` on every
+  foreground-application activation. `appIconForMenuBar()` creates and draws
+  a new 18×18 image each time, including when the effective mode is unchanged.
+  The sample caught this drawing path. This is observed work, **not a confirmed
+  cause of the reported 30% spike**. Review caching rendered variants and
+  skipping redundant icon assignments only after measuring this path.
+- Also inspect the opt-in `MeetingDetector` three-second polling path if it
+  appears in a high-CPU capture; its foreground-app guard already exists.
+- Acceptance: capture CPU and stacks during an actual menu-bar-only spike;
+  identify the trigger and dominant work; compare before/after CPU under the
+  same trigger; verify command/prose badges and recording/meeting indicators
+  remain correct. Run relevant Swift tests and deploy a unique unreleased
+  build if runtime code changes. Live idle and app-switch validation remain
+  required. No runtime fix or deployment was performed for this note.
+
 These existing behavior issues are recorded separately from stale-code removal;
 fixing them requires dedicated behavior changes and the corresponding live gates.
 Their follow-up state is `Not started`.
