@@ -1,5 +1,33 @@
 # Vox Handoff
 
+## Brief-cue phone-call recovery — 0.7.96 / 120 (2026-12-07)
+
+- A 20-minute phone call on Mini (meeting `665CAC09`) kept failing as "The
+  transcript may be incomplete" although microphone and phone sources had text.
+  Its system stream was digital silence except for about 0.3 s of call-ended
+  tone (1.6 s audible span with trim padding). Deepgram correctly returned no
+  words, and the empty source failed the meeting on every hourly retry. The
+  background classifier could not help: the clip is shorter than one window.
+- A source whose whole audible span is at most 2 s and returns no words is now
+  treated as a cue, not lost speech, in both the Deepgram and chunked paths
+  (`MeetingTranscriptionSession.isBriefNonSpeechCue`). Meetings with no words
+  from any source still fail; longer empty sources still warn.
+- The recovery scheduler now wakes when a skipped meeting becomes due instead
+  of a full interval after launch. A relaunch inside the one-hour window
+  previously postponed the retry until an hour after launch.
+- Verified on Mini: after clearing that meeting's saved retry time (with user
+  approval), 0.7.96 recovered it to Done with no warnings, 405 segments and
+  a new summary. The log shows `Meeting source remote had only a brief cue`.
+  Opted-out audio was then removed under the normal retention policy.
+- 598 macOS + 23 VoxCore tests pass, including new brief-cue, longer-empty
+  and scheduler-wake regressions; the brief-cue test fails without the fix.
+- Released from Mini: fix `89acf80`, release `111d769`, tag/release
+  `v0.7.96`. Designated requirement unchanged from 0.7.95. Public DMG SHA-256
+  `ad1c33ff278879600b3f273bde0e8def4da350e58eb9a3ed7e3395273e05932c`,
+  length 2880781; anonymous download matches. Live appcast lists 0.7.96 / 120
+  with matching signature and length. Mini runs 0.7.96. MacBook update and a
+  physical Fn dictation smoke on either Mac remain pending.
+
 ## Listening-only recovery and automatic meeting controls — 0.7.95 / 119
 
 Vox accepts an isolated weak sound-classifier result when a microphone request
@@ -38,7 +66,6 @@ respects explicit dismissal. See [verification and release status](docs/meeting-
   partially truncated You copy reflects microphone pickup of speaker audio.
   The meeting is marked Done and temporary audio was removed. The normal model
   and recovery interval were restored. See `docs/meeting-automatic-recovery.md`.
-
 
 ## Automatic recovery follow-up — 0.7.91 / 115 (2026-11-13)
 
@@ -266,7 +293,6 @@ respects explicit dismissal. See [verification and release status](docs/meeting-
   0.7.75 / 99; this build is not pushed or published.
 
 
-
 ## Unreleased — OpenRouter meetings and digit sequences, 0.7.76 build 100 (2026-10-14)
 
 - Meeting audio can explicitly use OpenRouter with its saved provider key and a
@@ -355,6 +381,164 @@ respects explicit dismissal. See [verification and release status](docs/meeting-
   global policy; pending manual smoke stays explicitly recorded. Every future
   Vox push must include matching Sparkle publication. The global/Dev instruction
   files are outside Git and cannot be committed in place.
+
+## Released — USB microphone reconnect fix, 0.7.72 build 96 (2026-10-10)
+
+- MacBook route metadata confirms BOYA mini 2 changed USB UID location from
+  `100000` to `1100000` while retaining manufacturer, model, and interface `3`.
+  Exact-only lookup kept the old preference disconnected until manual selection.
+  At investigation time the BOYA was absent and built-in fallback was active.
+- Shared input resolution now prefers the exact UID, then accepts only one USB
+  input with the same Apple USB Audio manufacturer/model/interface identity.
+  Ambiguous matches retain built-in fallback; Bluetooth and virtual inputs are
+  never used for this recovery. The saved preference remains unchanged.
+  Settings uses the same resolution for its picker and preferred-device status.
+- `swift test`: 487 macOS + 13 VoxCore tests pass, including seven new USB
+  identity/route regressions. Seven dictation fixtures pass, quality 1.0,
+  failure rate 0.0. `git diff --check` passes.
+- Deployment state: Deployed to Mini and MacBook as 0.7.72 / 96. Both installed
+  executables match the packaged SHA-256, strict signatures pass, and their
+  designated requirement matches the preceding release. Mini PID 23707 and
+  MacBook PID 64466 restarted with mic permission, hotkey and Accessibility
+  confirmed. The BOYA is absent; MacBook startup correctly uses built-in input.
+- User explicitly requested Sparkle publication before later manual testing;
+  this supersedes the pre-commit/live-smoke hold for this release. Source commit
+  `6d356ed` and appcast commit `ec3d015` are pushed; tag/release `v0.7.72` exists.
+  Public DMG SHA-256 is
+  `f3ecdb09e11f20bd3ced930fff72d1caa7d33ffaa2e3e3b610176049b6824246`.
+  DMG verification and Sparkle signature verification against the bundled
+  public key pass; anonymous public download matches the packaged DMG.
+  Raw and live Sparkle feeds verify 0.7.72 / 96, signature, DMG URL, and
+  byte length. GitHub Pages deployment, Release Gate, and source/final-main
+  Dictation Regression all passed. HEAD and origin/main match `ec3d015`.
+- Physical MacBook reconnect and spoken dictation verification remain pending.
+  Pre-existing local handoff/audit/fallback notes and the MacBook checkout's
+  uncommitted work are preserved. This release stages only its source, tests,
+  user documentation, version identity, and appcast.
+
+## Open performance review — idle CPU spike (2026-10-09)
+
+- User reported 30% or more CPU on AKsMini with Vox only in the menu bar;
+  usage dropped before profiling. The captured workload was mostly idle,
+  with subsequent measurements at 0–0.1% and one brief 1.6% burst.
+- Foreground-app activation redraws the menu-bar icon even when its effective
+  mode is unchanged. This path appeared in the sample, but is not established
+  as the cause of the reported spike. Capture the next high-CPU interval
+  before choosing a fix. Follow-up state: `Not started`.
+- Evidence, review scope, and acceptance criteria are in
+  [the audit finding](docs/codebase-audit.md#intermittent-idle-cpu-usage--2026-10-09).
+  Documentation only; installed 0.7.71 / 95 was not changed or restarted.
+
+## Released — 0.7.71 build 95 (2026-10-08)
+
+- One Save API keys button saves all entered provider keys, skips blank fields,
+  and reports success/failure per provider. Other settings save automatically.
+- User confirms OpenRouter dictation on the MacBook works in 0.7.70.
+- 480 macOS + 13 VoxCore tests and seven dictation regression fixtures pass.
+- Installed /Applications/Vox.app 0.7.71 / 95; strict codesign and DMG verify
+  pass. Installed/bundled executable SHA-256 matches. Restarted PID 11857;
+  hotkey, mic permission, and Accessibility startup pass.
+- Sparkle signature verifies against the bundled public key. GitHub release
+  v0.7.71 is published; public DMG SHA-256 matches
+  `5a39182d50991dd79416f93a90501e2cfd015c0ecf65e2cf509a86bfa31151c1`.
+- Source commit f4b5280 and appcast commit dd6db4c are pushed. Raw and live
+  GitHub Pages feeds verify version/build95, URL, signature, and DMG length.
+  GitHub Pages deployment, Release Gate, and final-main Dictation Regression
+  all passed. HEAD and origin/main match dd6db4c.
+  Mac mini is locked, so rendered Settings/key-save smoke is pending
+  on the MacBook. Personalization Save remains separate and unchanged.
+
+## Released — 0.7.70 build 94 (2026-10-08)
+
+- Optional OpenRouter dictation with GPT-4o Transcribe, a separate Keychain key,
+  and Settings provider selection. Direct OpenAI remains the default. Cleanup,
+  meeting summaries, and meeting transcription keep their existing providers.
+- OpenRouter uses JSON audio input/output and sends transcription guidance via
+  `provider.options.openai.prompt` (endpoint tag verified from the public API).
+  MacBook spoken dictation reached HTTP 200 and completed paste at 18:57 UTC.
+  User confirmed the follow-up message was recorded successfully. Actual
+  provider prompt forwarding remains unconfirmed.
+- Acceptance: correct endpoint/key/model, transcript-only JSON extraction,
+  fail on invalid response, retain direct OpenAI model preference, install and
+  restart a unique build. `swift test`: 478 macOS + 13 VoxCore tests pass;
+  seven-fixture dictation regression passes (quality 1.0, failure rate 0.0).
+- `./scripts/build-app.sh` installed `/Applications/Vox.app` 0.7.70 / 94;
+  strict deep codesign passes and installed/bundled executable SHA-256 matches.
+  LaunchAgent restarted as PID 3959; runtime confirms mic permission and
+  hotkey startup. Existing Swift 6 Sendable warnings remain.
+- User explicitly requested Sparkle publication before live OpenRouter smoke
+  because the other system needs the update to test. This supersedes the prior
+  pre-publication smoke hold. A later MacBook attempt reached HTTP 200/paste.
+- Source commit `4720455` and appcast commit `7b2262e` are pushed to `origin/main`.
+  GitHub release: https://github.com/andykumeda/vox/releases/tag/v0.7.70.
+  Public DMG SHA-256: `8f44b972c8a7bb86c9ddb9ed8f710f7578b446f08f41a443b725c18626178b01`.
+  DMG, strict codesign, and Ed25519 verification against the bundled public key
+  pass. Candidate/installed Mach-O UUID and designated requirement match.
+- Raw main and live GitHub Pages appcasts advertise 0.7.70 / 94; both match
+  the signed DMG URL, length, and signature. GitHub Pages deployment passed.
+  Downloaded public DMG was mounted read-only: app version/build and strict
+  codesign verified. GitHub Release Gate, both Dictation Regression runs,
+  and GitHub Pages deployment pass. HEAD and origin/main match `7b2262e`.
+  The prepared, unpublished 0.7.68 feed entry was superseded by 0.7.70.
+- Local handoff notes were not staged or pushed. Existing microphone-fallback
+  ledger remains local; all installed microphone/silence code and tests are in
+  the release. MacBook installation is verified as 0.7.70 / 94, with OpenRouter
+  selected. Earlier attempts at 18:54 UTC returned 401 "Missing Authentication
+  header"; controlled synthetic probes reproduce this wording with a malformed
+  key and return "User not found" for a correctly shaped invalid key. SSH could
+  not read the protected key (status 36); no key was exposed. After requesting
+  re-save, the 18:56:48 UTC recording reached HTTP 200 at 18:56:59 and completed
+  paste at 18:57:01 (~3.9s pipeline). User subsequently confirmed dictation works. Settings unplug/reconnect and silent-room smoke remain open.
+
+## Current state — unreleased 0.7.69 build 93 (2026-10-05)
+
+- Fn dictation now requires at least 0.28s of voiced frames within one run,
+  bridging at most 40ms of quiet between frames. Quiet gaps do not contribute
+  voiced time. Scattered handling/input noise can no longer accumulate across
+  the clip to satisfy the existing total-energy guard. Meeting and iOS capture
+  behavior are unchanged.
+- The user reported empty Fn recordings in a silent room. Runtime metadata
+  shows a 2.952875s clip with RMS 656.79 and 0.70s of aggregate voiced frames
+  reached STT, while two shorter clips were skipped. Audio was already deleted;
+  the exact noise pattern/cause is unconfirmed. The regression simulates
+  fragmented energy with those aggregate values; it is not the original audio.
+- `swift test` passes 474 macOS and 13 VoxCore tests, including three new
+  sustained-run tests. Dictation baseline: seven fixtures, quality 1.0,
+  failure rate 0.0; the separate dictation regression command also passes.
+- `./scripts/build-app.sh` installed 0.7.69 / 93 at `/Applications/Vox.app`.
+  Strict deep codesign verification passes; installed/built executable SHA-256
+  matches. LaunchAgent PID 53334 restarted with microphone permission and
+  hotkey startup confirmed. Live silent/spoken Fn checks remain pending.
+  Changes remain uncommitted pending that smoke confirmation.
+- Existing microphone-fallback work and prepared 0.7.68 / 92 appcast entry
+  remain uncommitted and preserved. No public release or appcast change for 93.
+
+## Current state — release candidate 0.7.68 build 92 (2026-09-30)
+
+- A disconnected preferred dictation microphone now falls back only to an
+  available built-in microphone. The preferred UID is retained; the route
+  monitor restores it when it reconnects. A fallback notice appears in the
+  menu and tooltip. System Default keeps its existing behavior; a Mac without
+  an eligible built-in mic still fails safely.
+- `swift test` passes 471 macOS and 13 VoxCore tests. The seven-fixture
+  dictation regression passes with quality 1.0 and failure rate 0.0.
+- Build 92 is installed on AKsMini and the MacBook. Strict codesign and DMG
+  verification pass; the Apple Development designated requirement matches
+  both previous installs. The DMG is signed for Sparkle.
+- On the MacBook, BOYA mini 2 remains the preferred mic and is absent. Startup
+  confirms built-in fallback, microphone permission, hotkey and Accessibility
+  trust. Build 91 fallback dictation reached transcription/paste; build 92 live
+  Settings unplug/reconnect and spoken smoke confirmation remain pending. The public appcast remains 0.7.59 / 83 until this candidate is
+  published; the local appcast entry is prepared. No release commit/tag yet.
+- Follow-up unplug test: runtime logs confirm automatic built-in fallback at
+  15:43:14Z, followed by successful capture/transcription/paste. Some clips were
+  rejected as silence; built-in input volume is 75%, so low system gain is not
+  established as the cause. The user used no other audio application.
+- Build 91 Settings retained a stale device list until Refresh. Build 92 listens
+  to route reconciliation notifications, updates the list automatically, and
+  shows the active input separately from the saved preferred selection. This
+  display change needs live unplug/reconnect verification with Settings open.
+- See [fallback release ledger](docs/microphone-fallback-release.md).
 
 ## Current state — unreleased 0.7.66 build 90 (2026-09-26)
 
