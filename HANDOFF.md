@@ -25,8 +25,12 @@
   `v0.7.96`. Designated requirement unchanged from 0.7.95. Public DMG SHA-256
   `ad1c33ff278879600b3f273bde0e8def4da350e58eb9a3ed7e3395273e05932c`,
   length 2880781; anonymous download matches. Live appcast lists 0.7.96 / 120
-  with matching signature and length. Mini runs 0.7.96. MacBook update and a
-  physical Fn dictation smoke on either Mac remain pending.
+  with matching signature and length. Mini runs 0.7.96. MacBook installed
+  0.7.96 over Tailscale SSH from the public DMG (SHA-256 matched), not via
+  Sparkle; designated requirement unchanged; restart confirmed microphone
+  permission, hotkey, Accessibility and built-in fallback. Sparkle delivery
+  of this release and a physical Fn dictation smoke on either Mac remain
+  unverified.
 
 ## Listening-only recovery and automatic meeting controls — 0.7.95 / 119
 
