@@ -3,6 +3,35 @@ import XCTest
 @testable import VoxCore
 
 final class DictationPipelineTests: XCTestCase {
+
+    func testCancellationDuringTranscriptionSkipsCleanupAndDelivery() async {
+        let pipeline = DictationPipeline(
+            transcribe: { _, _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return "A long enough sentence for cleanup."
+            },
+            llmCleaner: { text in
+                XCTFail("Cancelled dictation should not reach cleanup")
+                return text
+            }
+        )
+        let work = Task {
+            try await pipeline.transcribe(
+                recording: DictationRecording(
+                    wav: Data([0]),
+                    metrics: WAVAudioMetrics(durationSec: 2, rms: 800, voicedDurationSec: 1)
+                ),
+                configuration: DictationConfiguration()
+            )
+        }
+        do {
+            _ = try await work.value
+            XCTFail("Expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+    }
+
     func testSilenceStopsBeforeTranscription() async {
         let pipeline = DictationPipeline { _, _ in
             XCTFail("Transcription must not run for silence")

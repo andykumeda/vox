@@ -74,7 +74,9 @@ public struct DictationPipeline: Sendable {
             throw DictationPipelineError.noSpeech
         }
 
+        try Task.checkCancellation()
         let raw = try await transcribeAudio(recording.wav, configuration.mode)
+        try Task.checkCancellation()
         if DictationHallucinationGuard.shouldSuppress(
             raw,
             mode: configuration.mode,
@@ -99,7 +101,9 @@ public struct DictationPipeline: Sendable {
             llmCleaner: configuration.smartCleanupEnabled ? llmCleaner : nil,
             additionalScratchThatTriggers: configuration.additionalScratchThatTriggers
         )
+        try Task.checkCancellation()
         let cleaned = await cleanup.process(processed.text)
+        try Task.checkCancellation()
         let finalText = configuration.smartCleanupEnabled
             ? CleanupDictionaryProtection.apply(
                 cleaned,

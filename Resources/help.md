@@ -171,7 +171,7 @@ Settings → Hotkeys lets you rebind:
 
 Dashboard → Home shows recent dictations. **Raw vs final** appears only when the original speech-to-text result differs from the final text; identical results have no disclosure. Audio is deleted after processing, so this comparison cannot establish what was actually spoken.
 
-Dictation and meeting history are encrypted locally with a key in macOS Keychain. Settings → **Dictation history** controls dictation retention (Forever, 1 year, 90 days, or 30 days). Those choices do not delete saved meeting transcripts; delete meetings in the Meeting view when needed.
+Dictation and meeting history are encrypted locally with a key in macOS Keychain. Settings → **Dictation history** controls dictation retention (Forever, 1 year, 90 days, or 30 days). Vox checks for expired dictations on save, launch, activation, wake, calendar day changes and when you change this setting. Shortening retention can remove older dictations immediately. These choices do not delete saved meeting transcripts; delete meetings in the Meeting view when needed.
 
 Dictation audio goes to OpenAI directly, or through OpenRouter to OpenAI when selected. Meeting audio goes to the selected transcription provider; optional summaries and Smart Cleanup send text to their configured providers, following the dictation provider by default. Local encryption does not control provider retention. The dictionary, style files, copied text, and exported meeting files remain ordinary readable data. Copying only encrypted history files to a different Mac does not copy their Keychain encryption key.
 

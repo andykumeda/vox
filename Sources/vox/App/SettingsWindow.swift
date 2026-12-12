@@ -456,7 +456,10 @@ struct SettingsView: View {
                     Text("Keep entries for")
                     Picker("", selection: Binding(
                         get: { AppSettings.dictationHistoryRetention },
-                        set: { AppSettings.dictationHistoryRetention = $0 }
+                        set: {
+                            AppSettings.dictationHistoryRetention = $0
+                            DictationHistoryStore.shared.pruneExpired(retention: $0)
+                        }
                     )) {
                         ForEach(DictationHistoryRetention.allCases, id: \.self) { opt in
                             Text(opt.displayName).tag(opt)

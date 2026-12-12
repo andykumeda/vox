@@ -100,7 +100,7 @@ public final class DictationHistoryStore {
         queue.sync {
             guard case .success(var entries) = self.readAll() else { return false }
             entries.append(entry)
-            entries = self.applyRetention(entries)
+            entries = self.applyRetention(entries, retention: AppSettings.dictationHistoryRetention, now: Date())
             guard self.writeAll(entries) else { return false }
             DispatchQueue.main.async {
                 NotificationCenter.default.post(
@@ -108,6 +108,18 @@ public final class DictationHistoryStore {
                 )
             }
             return true
+        }
+    }
+
+    func pruneExpired(retention: DictationHistoryRetention, now: Date = Date()) {
+        guard retention != .forever else { return }
+        queue.async { [self] in
+            guard case .success(let entries) = readAll() else { return }
+            let kept = applyRetention(entries, retention: retention, now: now)
+            guard kept.count != entries.count, writeAll(kept) else { return }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: .dictationHistoryDidChange, object: nil)
+            }
         }
     }
 
@@ -158,9 +170,10 @@ public final class DictationHistoryStore {
                 return result
             } catch {
                 log("DictationHistoryStore decode failed; preserving existing file: \(error)")
-                let result = ReadResult.failure
-                readCache = ReadCache(data: data, result: result)
-                return result
+                // Malformed JSON is deterministic. Keychain access and decryption
+                // can recover without the encrypted file changing.
+                readCache = error is DecodingError ? ReadCache(data: data, result: .failure) : nil
+                return .failure
             }
         } catch {
             readCache = nil
@@ -230,10 +243,11 @@ public final class DictationHistoryStore {
         }
     }
 
-    private func applyRetention(_ entries: [DictationEntry]) -> [DictationEntry] {
-        let now = Date()
+    private func applyRetention(
+        _ entries: [DictationEntry], retention: DictationHistoryRetention, now: Date
+    ) -> [DictationEntry] {
         let cutoff: Date? = {
-            switch AppSettings.dictationHistoryRetention {
+            switch retention {
             case .forever:    return nil
             case .year:       return now.addingTimeInterval(-365 * 86400)
             case .ninetyDays: return now.addingTimeInterval(-90 * 86400)

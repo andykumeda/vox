@@ -3,14 +3,14 @@ import VoxCore
 
 @main
 struct VoxMobileApp: App {
-    @StateObject private var coordinator = MobileDictationCoordinator()
+    @StateObject private var coordinator = MobileDictationCoordinator.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             MobileRootView(coordinator: coordinator)
                 .onOpenURL { coordinator.handle(url: $0) }
-                .onChange(of: scenePhase) { _, phase in
+                .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active {
                         coordinator.resumePendingRequestIfNeeded()
                     }
@@ -59,21 +59,21 @@ private struct SetupView: View {
                         .frame(width: 10, height: 10)
                     Text(coordinator.statusMessage)
                 }
-                if coordinator.phase == .recording {
+                if coordinator.phase == .recording && coordinator.activeRequestID != nil {
                     Button("Stop recording", role: .destructive) {
                         coordinator.stopRecording()
                     }
                     Button("Cancel", role: .cancel) {
                         coordinator.cancel()
                     }
-                } else if ![.transcribing, .requestingHandoff].contains(coordinator.phase) {
-                Button("Test dictation in Vox") {
-                    coordinator.startTestDictation()
+                } else if coordinator.activeRequestID != nil {
+                    Button("Cancel", role: .cancel) { coordinator.cancel() }
+                } else {
+                    Button("Test dictation in Vox") { coordinator.startTestDictation() }
+                    Button("Reset dictation state", role: .destructive) {
+                        coordinator.resetExchangeState()
+                    }
                 }
-                Button("Reset dictation state", role: .destructive) {
-                    coordinator.resetExchangeState()
-                }
-            }
             }
         }
         .navigationTitle("Vox for iPhone")
@@ -95,6 +95,10 @@ private struct HistoryView: View {
 
     var body: some View {
         List {
+            if let error = store.errorMessage {
+                Text(error)
+                Button("Reload saved history") { store.reload() }
+            }
             ForEach(store.entries.reversed()) { entry in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(entry.text)
@@ -114,7 +118,7 @@ private struct HistoryView: View {
             }
         }
         .overlay {
-            if store.entries.isEmpty {
+            if store.entries.isEmpty && store.errorMessage == nil {
                 ContentUnavailableView("No Dictations Yet", systemImage: "waveform")
             }
         }
@@ -245,7 +249,7 @@ private struct SettingsView: View {
                 }
             }
             Section("Privacy") {
-                Text("Audio is deleted after transcription or cancellation. Transcripts and dictionary entries remain only on this iPhone for this MVP.")
+                Text("Your dictation provider receives audio. Smart Cleanup sends text, including any applied dictionary replacements, to your cleanup provider. Vox does not attach your dictionary. Local history is encrypted; pending keyboard text is not. Cancelling cannot recall data already sent.")
             }
         }
         .navigationTitle("Settings")

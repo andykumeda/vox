@@ -1,35 +1,25 @@
+import Combine
 import Foundation
 import VoxCore
 
 @MainActor
 final class MobileHistoryStore: ObservableObject {
     @Published private(set) var entries: [DictationEntry] = []
-    private let fileURL: URL?
+    @Published private(set) var errorMessage: String?
+    private let file: MobileHistoryFile?
 
     init(fileURL: URL? = try? MobileAppGroup.historyURL()) {
-        self.fileURL = fileURL
+        file = fileURL.map { MobileHistoryFile(fileURL: $0) }
         reload()
     }
 
     func reload() {
-        guard let fileURL,
-              let data = try? Data(contentsOf: fileURL)
-        else {
-            entries = []
-            return
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if TranscriptCipher.isEncryptedEnvelope(data),
-           let key = try? TranscriptEncryptionKeyStore.shared.loadOrCreate(),
-           let cipher = try? TranscriptCipher(keyData: key),
-           let plaintext = try? cipher.open(data) {
-            entries = (try? decoder.decode([DictationEntry].self, from: plaintext)) ?? []
-        } else {
-            // Legacy plaintext migration. persist() replaces the file only if
-            // encryption and the atomic write both succeed.
-            entries = (try? decoder.decode([DictationEntry].self, from: data)) ?? []
-            if !entries.isEmpty { persist() }
+        do {
+            guard let file else { throw MobileAppGroupError.containerUnavailable }
+            entries = try file.load()
+            errorMessage = nil
+        } catch {
+            errorMessage = "History unavailable. Unlock your device and try again."
         }
     }
 
@@ -41,34 +31,22 @@ final class MobileHistoryStore: ObservableObject {
             text: text,
             rawText: rawText
         )
-        entries.append(entry)
-        persist()
+        update { $0.append(entry) }
     }
 
     func delete(at offsets: IndexSet) {
-        let descending = offsets.sorted(by: >)
-        for index in descending where entries.indices.contains(index) {
-            entries.remove(at: index)
-        }
-        persist()
+        let ids = Set(offsets.filter { entries.indices.contains($0) }.map { entries[$0].id })
+        guard !ids.isEmpty else { return }
+        update { current in current.removeAll { ids.contains($0.id) } }
     }
 
-    private func persist() {
-        guard let fileURL else { return }
+    private func update(_ change: (inout [DictationEntry]) -> Void) {
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let plaintext = try encoder.encode(entries)
-            let key = try TranscriptEncryptionKeyStore.shared.loadOrCreate()
-            let cipher = try TranscriptCipher(keyData: key)
-            try cipher.seal(plaintext).write(to: fileURL, options: .atomic)
+            guard let file else { throw MobileAppGroupError.containerUnavailable }
+            entries = try file.update(change)
+            errorMessage = nil
         } catch {
-            dlog("iOS history write failed: \(error.localizedDescription)")
+            errorMessage = "History change not saved. Existing history was preserved."
         }
     }
 }
