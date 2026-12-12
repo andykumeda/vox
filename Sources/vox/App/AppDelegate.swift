@@ -10,9 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let delegate = AppDelegate()
         app.delegate = delegate
         // `.accessory` keeps Vox out of the Dock — it's primarily a menu-bar
-        // app. Windows that need to come to the front (e.g. the transcript
-        // browser after a meeting ends) raise their `level` to .floating
-        // rather than promoting the activation policy.
+        // app. Settings and the meeting panel manage their own window levels.
         app.setActivationPolicy(.accessory)
         app.run()
     }
@@ -23,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let transcriptStore = MeetingTranscriptStore()
         transcriptStore.recoverInFlightSessions()
         DictationHistoryStore.shared.pruneExpired(retention: AppSettings.dictationHistoryRetention)
-        let dictDeleted = RecordingArchive.purgeOlderThan(.distantFuture)
+        let dictDeleted = RecordingArchive.removeLeftoverRecordings()
         Task.detached(priority: .utility) { transcriptStore.applyAudioRetention() }
         if dictDeleted > 0 { dlog("privacy audio sweep: dictation=\(dictDeleted)") }
         for name in [Notification.Name.NSCalendarDayChanged, NSApplication.didBecomeActiveNotification] {

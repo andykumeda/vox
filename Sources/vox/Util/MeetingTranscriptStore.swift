@@ -340,24 +340,14 @@ public final class MeetingTranscriptStore {
             session.failureReason == nil && session.segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
-    public func purgeAudio(for id: UUID) throws {
-        try maintainAudio(for: id, policy: nil, now: Date())
-    }
-
     /// Called only after every recorder and upload has stopped using the files.
     func finishAudio(for id: UUID, now: Date = Date()) throws {
-        try maintainAudio(for: id, policy: retention(), now: now)
-    }
-
-    private func maintainAudio(for id: UUID, policy: MeetingRecordingRetention?, now: Date) throws {
+        let policy = retention()
         let changed = try withOperationLock {
             guard var session = loadWithoutLock(id: id) else { throw AudioRetentionError.unreadableSession }
-            guard Self.isTerminal(session.status) else {
-                if policy == nil { throw AudioRetentionError.activeSession }
-                return false
-            }
-            let protectIncomplete = policy != nil && (!Self.hasConfirmedTranscript(session) || session.backgroundMicrophoneDetected)
-            let retain = policy.map { protectIncomplete || ($0.enabled && $0.expiry(for: session) > now) } ?? false
+            guard Self.isTerminal(session.status) else { return false }
+            let protectIncomplete = !Self.hasConfirmedTranscript(session) || session.backgroundMicrophoneDetected
+            let retain = protectIncomplete || (policy.enabled && policy.expiry(for: session) > now)
             let directory = sessionDirectory(id: id)
             var encryptedSources: [URL] = []
             if retain {

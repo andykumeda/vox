@@ -78,15 +78,7 @@ final class HotkeyMonitorTests: XCTestCase {
         XCTAssertFalse(HotkeyMonitor.matches(keycode: nil, flags: flags, hotkey: h))
     }
 
-    func testFnTapToggleFiresOnRisingFlagsChanged() {
-        // P2.1 regression: tap-toggle on .fn (or any single modifier) was
-        // ignored because the dispatcher only sends flagsChanged events
-        // for those keys but handleTapToggle filtered to keyDown only.
-        // We exercise the public matches() which is the static piece;
-        // the rising-edge state machine inside handleTapToggle is covered
-        // by manual smoke. Here we assert the matching primitive still
-        // distinguishes Fn-held from Fn-released so the state machine has
-        // a true→false transition to act on.
+    func testFnTapToggleDistinguishesHeldAndReleasedFlags() {
         let fn = Hotkey(key: .fn, modifiers: [], triggerMode: .tapToggle, enabled: true)
         XCTAssertTrue(HotkeyMonitor.matches(
             keycode: nil, flags: cgFlags([], fn: true), hotkey: fn

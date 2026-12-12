@@ -176,7 +176,6 @@ final class MeetingRecordingRetentionTests: XCTestCase {
             try store.finishAudio(for: meeting.id, now: endedAt.addingTimeInterval(100 * 86400))
             XCTAssertEqual(store.applyAudioRetention(now: .distantFuture), 0)
             XCTAssertThrowsError(try store.delete(id: meeting.id))
-            XCTAssertThrowsError(try store.purgeAudio(for: meeting.id))
             XCTAssertTrue(exists(source))
             XCTAssertEqual(store.load(id: meeting.id)?.status, status)
         }
@@ -203,7 +202,6 @@ final class MeetingRecordingRetentionTests: XCTestCase {
         XCTAssertEqual(store.applyAudioRetention(now: .distantFuture), 1)
         XCTAssertTrue(exists(corruptSource))
         XCTAssertThrowsError(try store.finishAudio(for: corrupt.id, now: endedAt))
-        XCTAssertThrowsError(try store.purgeAudio(for: corrupt.id))
         XCTAssertThrowsError(try store.delete(id: corrupt.id))
         XCTAssertEqual(try Data(contentsOf: store.transcriptFile(id: corrupt.id)), corruptTranscript)
 
@@ -214,7 +212,6 @@ final class MeetingRecordingRetentionTests: XCTestCase {
         keyUnavailable = true
         XCTAssertEqual(store.applyAudioRetention(now: .distantFuture), 2)
         XCTAssertThrowsError(try store.finishAudio(for: locked.id, now: endedAt))
-        XCTAssertThrowsError(try store.purgeAudio(for: locked.id))
         XCTAssertThrowsError(try store.delete(id: locked.id))
         XCTAssertTrue(exists(lockedSource))
         XCTAssertEqual(try Data(contentsOf: store.transcriptFile(id: locked.id)), originalTranscript)

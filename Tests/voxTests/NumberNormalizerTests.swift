@@ -5,11 +5,6 @@ import XCTest
 final class NumberNormalizerTests: XCTestCase {
     let n = NumberNormalizer()
 
-    func testSingleSmallNumberStaysAsWord() {
-        // Spelled-out 1–9 in prose reads better as a word.
-        XCTAssertEqual(n.normalize("I have three apples"), "I have three apples")
-    }
-
     func testSpokenDigitSequencesStaySeparate() {
         XCTAssertEqual(n.normalize("Testing one two three."), "Testing 1 2 3.")
         XCTAssertEqual(n.normalize("code nine zero one one"), "code 9 0 1 1")

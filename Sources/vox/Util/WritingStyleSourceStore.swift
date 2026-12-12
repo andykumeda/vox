@@ -1,13 +1,11 @@
 import Foundation
 
 enum WritingStyleSourceError: Error, LocalizedError, Equatable {
-    case invalidBookmark
     case fileTooLarge
     case invalidUTF8
 
     var errorDescription: String? {
         switch self {
-        case .invalidBookmark: return "The linked style file bookmark is invalid."
         case .fileTooLarge: return "The style file exceeds the 256 KB limit."
         case .invalidUTF8: return "The style file must be UTF-8 Markdown."
         }
@@ -52,8 +50,6 @@ final class WritingStyleSourceStore {
         self.makeBookmark = makeBookmark
         self.resolveBookmark = resolveBookmark
     }
-
-    var hasLinkedFile: Bool { defaults.data(forKey: bookmarkKey) != nil }
 
     func select(_ url: URL) throws {
         defaults.set(try makeBookmark(url), forKey: bookmarkKey)

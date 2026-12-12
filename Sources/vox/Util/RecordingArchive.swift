@@ -13,12 +13,12 @@ public enum RecordingArchive {
     }
 
     /// Picks a fresh URL inside the archive directory and ensures the parent exists.
-    public static func newRecordingURL(mode: String, at date: Date = Date()) throws -> URL {
+    public static func newRecordingURL(mode: String) throws -> URL {
         let dir = directory()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
-        let stamp = formatter.string(from: date).replacingOccurrences(of: ":", with: "-")
+        let stamp = formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
         let shortID = UUID().uuidString.prefix(8)
         return dir.appendingPathComponent("\(stamp)_\(mode)_\(shortID).wav")
     }
@@ -28,25 +28,16 @@ public enum RecordingArchive {
         return [UInt8(le & 0xff), UInt8((le >> 8) & 0xff), UInt8((le >> 16) & 0xff), UInt8((le >> 24) & 0xff)]
     }
 
-    /// Deletes every WAV in the archive whose modification date is older than
-    /// `cutoff`. Returns the number of files removed.
-    @discardableResult
-    public static func purgeOlderThan(_ cutoff: Date) -> Int {
-        let dir = directory()
+    /// Run at launch, before capture can start. Dictation audio is temporary.
+    static func removeLeftoverRecordings(in directory: URL = directory()) -> Int {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(
-            at: dir,
-            includingPropertiesForKeys: [.contentModificationDateKey]
+            at: directory, includingPropertiesForKeys: [.isRegularFileKey]
         ) else { return 0 }
         var removed = 0
         for url in entries where url.pathExtension.lowercased() == "wav" {
-            let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
-                .contentModificationDate ?? Date()
-            if mtime < cutoff {
-                if (try? fm.removeItem(at: url)) != nil {
-                    removed += 1
-                }
-            }
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            if (try? fm.removeItem(at: url)) != nil { removed += 1 }
         }
         return removed
     }

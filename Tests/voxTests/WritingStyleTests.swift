@@ -4,20 +4,19 @@ import XCTest
 
 final class WritingStyleTests: XCTestCase {
     private var tempDirectory: URL!
+    private let suiteName = "vox-writing-style-tests-\(UUID().uuidString)"
     private var defaults: UserDefaults!
 
     override func setUpWithError() throws {
         tempDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("vox-writing-style-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
-        defaults = UserDefaults(suiteName: "vox-writing-style-tests-\(UUID().uuidString)")
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: tempDirectory)
-        if let name = defaults.volatileDomainNames.first(where: { $0.contains("vox-writing-style-tests") }) {
-            defaults.removePersistentDomain(forName: name)
-        }
+        defaults?.removePersistentDomain(forName: suiteName)
     }
 
     func testLinkedMarkdownIsReadFreshAndReplacesFallback() throws {
@@ -38,7 +37,7 @@ final class WritingStyleTests: XCTestCase {
         try store.select(url)
 
         XCTAssertEqual(store.activeInstructions(fallback: "inline fallback"), "inline fallback")
-        XCTAssertTrue(store.hasLinkedFile)
+        XCTAssertEqual(try store.linkedURL(), url)
     }
 
     func testOversizedStyleFileIsRejected() throws {
@@ -148,7 +147,7 @@ final class WritingStyleTests: XCTestCase {
             makeBookmark: { Data($0.path.utf8) },
             resolveBookmark: { data in
                 guard let path = String(data: data, encoding: .utf8) else {
-                    throw WritingStyleSourceError.invalidBookmark
+                    throw CocoaError(.fileReadCorruptFile)
                 }
                 return (URL(fileURLWithPath: path), false)
             }

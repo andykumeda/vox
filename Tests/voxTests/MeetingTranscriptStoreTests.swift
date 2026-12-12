@@ -139,18 +139,13 @@ final class MeetingTranscriptStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.sessionDirectory(id: s.id).path))
     }
 
-    func testPurgeAudioKeepsTranscript() throws {
-        let s = makeSession(audioRetained: true)
-        try store.save(s)
-        try Data([0]).write(to: store.audioFile(id: s.id))
-        try store.purgeAudio(for: s.id)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.audioFile(id: s.id).path))
-        let loaded = try XCTUnwrap(store.load(id: s.id))
-        XCTAssertFalse(loaded.audioRetained)
-    }
-
-    func testPurgeAudioRemovesEverySessionAudioArtifactAndPreservesNonAudioFiles() throws {
-        let session = makeSession(audioRetained: true)
+    func testExpiredRecordingRemovesAudioArtifactsAndKeepsTranscriptAndNotes() throws {
+        var session = makeSession(audioRetained: true)
+        session.sourceOffsets = .init(system: 0, microphone: 0, phone: 0)
+        session.sourceAvailability = [true, true, true]
+        session.chunksTotal = 1
+        session.chunksCompleted = 1
+        session.segments = [TranscriptSegment(startTime: 0, endTime: 1, text: "Complete")]
         try store.save(session)
         let sessionDirectory = store.sessionDirectory(id: session.id)
         let audioFiles = [
@@ -186,7 +181,7 @@ final class MeetingTranscriptStoreTests: XCTestCase {
         let notesFile = sessionDirectory.appendingPathComponent("notes.txt")
         try Data("keep me".utf8).write(to: notesFile)
 
-        try store.purgeAudio(for: session.id)
+        try store.finishAudio(for: session.id, now: .distantFuture)
 
         for url in audioFiles {
             XCTAssertFalse(
@@ -206,6 +201,7 @@ final class MeetingTranscriptStoreTests: XCTestCase {
         let loaded = try XCTUnwrap(store.load(id: session.id))
         XCTAssertEqual(loaded.id, session.id)
         XCTAssertEqual(loaded.title, session.title)
+        XCTAssertEqual(loaded.segments, session.segments)
         XCTAssertEqual(loaded.status, session.status)
         XCTAssertFalse(loaded.audioRetained)
     }
