@@ -1,7 +1,7 @@
 # PR 10 iPhone review fixes
 
 All four changes share MobileDictationCoordinator and the exchange contract.
-Owner is Codex. Production release preparation is in progress. No physical iPhone checks yet.
+Owner is Codex. The Mac app is deployed on AKsMini. The mobile changes are source only. No physical iPhone checks yet.
 
 | Work | Status | Acceptance and verification |
 | --- | --- | --- |
@@ -21,3 +21,23 @@ mock recorder, transcription, background task and activity dependencies.
 It passed cold Intent rejection, foreground resume, failed poll recovery and
 cancellation with immediate replacement. No provider requests or live capture
 were used. See [device checks](../Mobile/README.md).
+
+## Mac release 0.7.97 / 121
+
+[PR 10](https://github.com/andykumeda/vox/pull/10) includes fixes at
+`d27d4b3`. The default local SwiftPM regression invocation built but its
+test helper could not load Sparkle. A temporary SwiftPM native build system
+wrapper ran the same regression script successfully (7 fixtures, quality
+1.0, zero failures), build-app.sh and make-dmg.sh. The second signing pass
+produced a different signature, so the exact app saved from packaging was
+installed before restarting the LaunchAgent. Strict codesign, unchanged
+designated requirement, disk image checksum, bundled-key Ed25519 verification
+and installed versus mounted executable equality passed. PID 14535 reported
+mic permission, hotkey startup and Accessibility trust.
+
+- DMG 2,882,386 bytes, SHA-256
+  `0756408af108f101d7c32c80e4501afd27c2498e79a1c8e6cf6d9458b404c5e0`.
+- Executable SHA-256
+  `0050add3a67bdca73323ee671a2cd4d1b05c39cc453cfb30423dbca45bbe4a7e`.
+- Live Mac retention, paste and second-Mac Sparkle install remain unverified.
+  The DMG does not install the iPhone app.

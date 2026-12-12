@@ -6,6 +6,17 @@
         <description>Updates for Vox — push-to-talk dictation for macOS.</description>
         <language>en</language>
         <item>
+            <title>Vox 0.7.97</title>
+            <pubDate>Sat, 12 Dec 2026 18:57:36 GMT</pubDate>
+            <sparkle:version>121</sparkle:version>
+            <sparkle:shortVersionString>0.7.97</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul><li>Retry access to encrypted dictation history after temporary Keychain failures.</li><li>Apply your existing dictation retention setting on launch, activation, wake, day changes and settings changes. Shortening retention can delete older entries immediately.</li></ul>]]></description>
+            <enclosure url="https://github.com/andykumeda/vox/releases/download/v0.7.97/Vox.dmg"
+                sparkle:edSignature="WHzk3mndLJXunW8Qj0qwyx/FmmnrkiQtlPiV9oRnSCMX25jyvv1xmE4+t0OiOR/JgTSpstE8bo68bdorQzcWDQ==" length="2882386"
+                type="application/octet-stream" />
+        </item>
+        <item>
             <title>Vox 0.7.96</title>
             <pubDate>Tue, 08 Dec 2026 02:30:56 GMT</pubDate>
             <sparkle:version>120</sparkle:version>
