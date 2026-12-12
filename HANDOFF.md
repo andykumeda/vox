@@ -1,5 +1,15 @@
 # Vox Handoff
 
+## Documentation link contrast — 0.7.99 / 123 (2026-12-12)
+
+- The [Vox documentation page](https://andykumeda.github.io/vox/) uses a
+  darker blue for all five links. WebKit measured 5.57:1 on white in light
+  and dark Mac appearance. The previous 3.65:1 failed the 4.5:1 threshold.
+  Underlines and destinations are unchanged. No rule was suppressed.
+- The signed build is installed on AKsMini. The application source is
+  unchanged from 0.7.98. See the [maintenance ledger](docs/maintenance-0.7.98.md)
+  for verification and remaining manual checks.
+
 ## Maintenance and usability — 0.7.98 / 122 (2026-12-12)
 
 - AKsMini runs the signed Mac build. The installed executable matches the

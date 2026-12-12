@@ -112,3 +112,28 @@ verified the Sparkle signature of the 2,908,941-byte DMG.
 Physical shortcut and insertion tests, live meeting capture, permission
 re-grants and Sparkle client installation remain manual. The MacBook was last
 verified on 0.7.97 build 121.
+
+## Documentation follow-up on 2026-12-12
+
+The 0.7.98 GitHub release, public DMG, Sparkle feed, Pages deployment,
+[release gate](https://github.com/andykumeda/vox/actions/runs/49034366473)
+and [dictation run](https://github.com/andykumeda/vox/actions/runs/49034378772)
+were verified at `ca3b0f7`. The design check then flagged the existing blue
+links on the documentation page.
+
+**Deployed on AKsMini** — [0.7.99 build 123](https://github.com/andykumeda/vox/releases/tag/v0.7.99)
+carries the documentation correction. WebKit measured all five underlined
+16px links in both Mac appearances. Changing `#0a84ff` to `#0066cc` raised
+contrast on white from 3.65:1 to 5.57:1. The design check passed without
+an exception. No app code changed. All 636 tests and seven fixtures passed
+again with the native builder. The read-only mounted executable matched the
+installation. Strict code signing, the previous designated requirement, DMG
+checksum and bundled-key Ed25519 verification passed. The restarted process
+(PID 85655) reported mic permission, hotkey startup and Accessibility trust.
+The manual checks above still apply.
+
+- DMG length 2,908,848 bytes
+- SHA-256 `2d3d4d82b3591a7ac792a3c57d37570ead5d2bcf920e491b1735c11b39d46f61`
+- Verify [the page](https://andykumeda.github.io/vox/) and
+  [feed](https://andykumeda.github.io/vox/appcast.xml) against the tagged
+  files and compare the published DMG with the signed image.
