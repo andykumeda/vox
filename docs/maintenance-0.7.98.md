@@ -5,11 +5,11 @@ The Mac changes ship together. The iPhone target is built separately.
 
 | Work | State | Acceptance and verification |
 | --- | --- | --- |
-| Obsolete code and tests | Verified | Remove unused helpers and the test-only retention bypass. Exercise the real retention and migration paths with temporary fixtures. |
-| Meetings | Verified | Display consistent timing, attribution and selection. Check the HUD, transcript formatter and session tests. |
-| Mac settings and history | Verified | Show current shortcuts, truthful retention and provider guidance, and safe destructive actions. Check settings tests and rendered views. |
+| Obsolete code and tests | Deployed | Remove unused helpers and the test-only retention bypass. Exercise the real retention and migration paths with temporary fixtures. |
+| Meetings | Deployed | Display consistent timing, attribution and selection. Check the HUD, transcript formatter and session tests. |
+| Mac settings and history | Deployed | Show current shortcuts, truthful retention and provider guidance, and safe destructive actions. Check settings tests and rendered views. |
 | iPhone | Verified | Eliminate the disconnected test request. Check keyboard states, exchange tests and the generic iOS build. |
-| Delivery | In progress | Run the integrated suite and dictation regression, verify the signed app, DMG and published feed. |
+| Delivery | Deployed | Run the integrated suite and dictation regression, verify the signed app, DMG and published feed. |
 
 The audit excludes generated outputs, unrelated worktrees, user files and
 credentials. Historical release records, input migrations, deliberately deferred
@@ -87,3 +87,28 @@ two duplicate removals and eight additional cases. The dictation regression
 script passed all seven fixtures with quality 1.0 and zero failures. The
 temporary native-build wrapper keeps the local Xcode 27 Sparkle loader
 workaround outside the repository. No CI gates or dependencies changed.
+
+## Mac deployment on 2026-12-12
+
+The release build and the standard DMG script installed Vox 0.7.98 build 122
+on AKsMini. The production LaunchAgent restarted (PID 48985). Startup reported
+microphone permission, hotkey initialization and Accessibility trust. The
+installed app passed deep strict signature verification, kept the previous
+designated requirement and matched the staged executable, Help and service
+defaults. The read-only mounted image passed checksum and code signature
+checks. Its executable matched the installation. The bundled public key
+verified the Sparkle signature of the 2,908,941-byte DMG.
+
+- DMG SHA-256 `a6d80fe52df53847d360a65c33a921d3699fd24f32930724882997306aa14880`
+- Executable SHA-256 `f94f8963980dd6a708f0737c2141cb93479f5e8f6c4f8d73b73fb419653a503d`
+- [Release and DMG](https://github.com/andykumeda/vox/releases/tag/v0.7.98)
+  and [Sparkle feed](https://andykumeda.github.io/vox/appcast.xml). For public
+  acceptance compare tag and main, download and verify the DMG, then compare
+  the feed version, build, URL, signature and length with the signed artifact.
+- [Tag and main verification runs](https://github.com/andykumeda/vox/actions).
+  The release gate runs the suite on a hosted Mac. The main branch runs
+  focused history and pipeline checks. Both run the dictation fixtures.
+
+Physical shortcut and insertion tests, live meeting capture, permission
+re-grants and Sparkle client installation remain manual. The MacBook was last
+verified on 0.7.97 build 121.

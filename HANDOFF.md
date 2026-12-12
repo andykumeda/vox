@@ -1,5 +1,22 @@
 # Vox Handoff
 
+## Maintenance and usability — 0.7.98 / 122 (2026-12-12)
+
+- AKsMini runs the signed Mac build. The installed executable matches the
+  mounted release and the Sparkle signature verified with the bundled key.
+  The new process reported mic permission, hotkey startup and Accessibility
+  trust. The MacBook was last verified on build 121.
+- Home opens the selected meeting. Stop freezes elapsed time and selects that
+  session. The panel reads one in-memory snapshot per refresh. Settings flags
+  shortcut conflicts and confirms destructive actions. Empty transcripts
+  cannot replace the clipboard. Existing shortcuts and retention rules remain.
+- All 636 Swift tests and seven dictation fixtures passed locally. Both iPhone
+  targets built unsigned. Keyboard onboarding replaces the host-only test
+  recording. Physical iPhone handoff, live Mac capture, paste, remote input,
+  permission prompts and an actual Sparkle upgrade remain manual.
+- See the [maintenance ledger](docs/maintenance-0.7.98.md) for cleanup scope,
+  rendered UI checks, recommended follow-ups, release hashes and public links.
+
 ## Dictation reliability — 0.7.97 / 121 (2026-12-12)
 
 - The signed Mac release is installed on AKsMini and the MacBook. Both
