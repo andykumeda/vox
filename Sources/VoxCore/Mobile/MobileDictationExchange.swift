@@ -87,6 +87,26 @@ public struct MobileDictationExchangeStore: Sendable {
         return exchange
     }
 
+    /// Check the keyboard's committed state at the network boundary, even
+    /// when the host has not yet polled the cancellation.
+    public func requireTranscribing(requestID: UUID) throws {
+        try Task.checkCancellation()
+        let current = try load()
+        guard current.requestID == requestID, current.phase == .transcribing else {
+            throw CancellationError()
+        }
+    }
+
+    /// Retry after storage recovers. A replacement or a terminal result wins.
+    public func reconcileInterruption(requestID: UUID) throws -> MobileDictationExchange {
+        let current = try load()
+        guard current.action(for: requestID) != .cancel else { return current }
+        return try transition(
+            requestID: requestID, to: .failed,
+            errorMessage: "Dictation stopped because keyboard state was unavailable. Please try again."
+        )
+    }
+
     @discardableResult
     public func beginRequest(now: Date = Date(), requestID: UUID = UUID()) throws -> MobileDictationExchange {
         try coordinateUpdate {

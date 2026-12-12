@@ -1,6 +1,6 @@
 # Vox Handoff
 
-## Pending review: dictation reliability (unreleased)
+## Dictation reliability — 0.7.97 / 121 (release in progress)
 
 - GitHub-hosted dictation and release checks use the default Xcode toolchain
   on macos-latest. PR checks run history, cancellation, pipeline and dictation
@@ -9,9 +9,11 @@
   another dictation. On iPhone, unreadable history blocks writes; keyboard and
   Intent use one recorder and cancellation path. Mobile cleanup no longer
   includes a dictionary prompt. See [iPhone checks](Mobile/README.md).
-- Pending before release: full Swift suite, iOS 27 SDK build, physical iPhone
-  permission/cancel/restart and Notes insertion, macOS retention and paste
-  smoke. This PR does not change the installed app or Sparkle feed.
+- [PR 10 review verification](docs/mobile-pr10-review.md) covers foreground
+  handoff, pre-send cancellation, interrupted requests and Intent replies.
+  All 630 Swift tests and the unsigned iOS 27 app and keyboard build passed.
+  Physical iPhone permission/cancel/restart, Notes insertion, macOS retention
+  and paste smoke remain pending. The iPhone target is separate from the DMG.
 
 ## Brief-cue phone-call recovery — 0.7.96 / 120 (2026-12-07)
 

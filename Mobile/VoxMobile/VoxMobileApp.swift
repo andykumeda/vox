@@ -10,7 +10,7 @@ struct VoxMobileApp: App {
         WindowGroup {
             MobileRootView(coordinator: coordinator)
                 .onOpenURL { coordinator.handle(url: $0) }
-                .onChange(of: scenePhase) { _, phase in
+                .onChange(of: scenePhase, initial: true) { _, phase in
                     if phase == .active {
                         coordinator.resumePendingRequestIfNeeded()
                     }

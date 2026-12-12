@@ -66,7 +66,10 @@ credentials or perform transcription requests.
 Intents/Shortcuts with a Live Activity. This is a separate feasibility path,
 not a verified replacement for the keyboard handoff. It shares the host
 recorder and cancellation path, but skips cleanup, dictionary entries and
-host history. It does not reset active requests or pending results. Its initiation and stop behavior must be
+host history. A background Intent leaves pending keyboard handoffs alone.
+Opening Vox in the foreground or following the keyboard link can resume a
+handoff. Stopping through the Intent reports the outcome of that request,
+even if another recording starts immediately. Its initiation and stop behavior must be
 proven on the physical device before treating it as usable from Notes.
 
 ## Local data
@@ -88,7 +91,14 @@ The App Group is `group.com.andykumeda.vox`:
 The host checks for keyboard cancellation while it is running. Cancellation
 stops capture, cancels outstanding processing, and blocks history writes if
 it wins before the request becomes ready. A suspended host cannot poll until
-it resumes. Cancelling cannot recall audio or text already sent to a provider.
+it resumes. Immediately before sending Smart Cleanup text, Vox checks that
+the same request is still transcribing. Cancelling cannot recall audio or
+text already sent to a provider.
+
+If the host loses access to keyboard state, it stops recording or processing
+and retries while running. Once access returns, it marks the interrupted
+request failed so you can retry. A newer request or completed result is
+preserved.
 
 The selected dictation provider receives audio. Smart Cleanup sends processed
 text (including any applied dictionary replacements) to the configured cleanup
@@ -111,3 +121,12 @@ background-task expiration, Full Access disabled, and a secure field. Confirm
 that each failure preserves existing text and does not insert an older result.
 Build success, a state-machine unit test, or installation alone cannot replace
 these checks.
+
+
+For PR 10, leave a keyboard handoff pending and launch the Intent with the
+host closed. Confirm no microphone activation until explicitly opening Vox.
+Cancel just as transcription finishes and check that no new cleanup request
+starts after the host sees the cancellation. Interrupt shared storage access
+during recording and restore it, then check that a fresh request succeeds.
+Cancel an Intent during transcription and immediately begin another recording.
+Verify the first reply reports cancellation and the second recording continues.

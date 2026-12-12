@@ -4,6 +4,54 @@ import XCTest
 
 final class MobileDictationExchangeTests: XCTestCase {
 
+    func testCleanupChecksKeyboardCancellationBeforeHostPoll() throws {
+        let id = UUID()
+        try store.beginRequest(requestID: id)
+        for phase in [MobileDictationPhase.recording, .stopRequested, .transcribing] {
+            try store.transition(requestID: id, to: phase)
+        }
+        try store.requireTranscribing(requestID: id)
+        try store.transition(requestID: id, to: .cancelled)
+        XCTAssertThrowsError(try store.requireTranscribing(requestID: id)) {
+            XCTAssertTrue($0 is CancellationError)
+        }
+        let next = UUID()
+        try store.beginRequest(requestID: next)
+        for phase in [MobileDictationPhase.recording, .stopRequested, .transcribing] {
+            try store.transition(requestID: next, to: phase)
+        }
+        XCTAssertThrowsError(try store.requireTranscribing(requestID: id))
+        try store.requireTranscribing(requestID: next)
+    }
+
+    func testInterruptedPollRetriesOnlyTheAbandonedRequest() throws {
+        let id = UUID()
+        try store.beginRequest(requestID: id)
+        try store.transition(requestID: id, to: .recording)
+        let saved = try Data(contentsOf: store.fileURL)
+        try Data("unreadable".utf8).write(to: store.fileURL)
+        XCTAssertThrowsError(try store.reconcileInterruption(requestID: id))
+        try saved.write(to: store.fileURL)
+        XCTAssertEqual(try store.reconcileInterruption(requestID: id).phase, .failed)
+        XCTAssertEqual(try store.load().phase, .failed)
+        let next = try store.beginRequest()
+        XCTAssertEqual(try store.reconcileInterruption(requestID: id), try store.load())
+        XCTAssertEqual(try store.load().requestID, next.requestID)
+        XCTAssertEqual(try store.load().phase, .requestingHandoff)
+    }
+
+    func testInterruptedPollPreservesCancellationAndReadyText() throws {
+        let id = UUID()
+        try store.beginRequest(requestID: id)
+        for phase in [MobileDictationPhase.recording, .stopRequested, .transcribing] {
+            try store.transition(requestID: id, to: phase)
+        }
+        try store.transition(requestID: id, to: .ready, resultText: "Hello")
+        XCTAssertEqual(try store.reconcileInterruption(requestID: id).resultText, "Hello")
+        try store.transition(requestID: id, to: .cancelled)
+        XCTAssertEqual(try store.reconcileInterruption(requestID: id).phase, .cancelled)
+    }
+
     func testCancellationAndReplacementStopOnlyTheOriginalRecorder() throws {
         let id = UUID()
         try store.beginRequest(requestID: id)

@@ -19,7 +19,8 @@ final class MobileDictationCoordinator: ObservableObject {
     private let exchangeStore: MobileDictationExchangeStore?
     private var pollTimer: Timer?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    private var transcriptionTask: Task<Void, Never>?
+    private var transcriptionTask: Task<String, Never>?
+    private var interruptedRequestID: UUID?
     private var intentActivity: IntentRecordingActivity?
 
     private init() {
@@ -34,7 +35,6 @@ final class MobileDictationCoordinator: ObservableObject {
         dictionary.load()
         refreshExchangeState()
         startPolling()
-        resumePendingRequestIfNeeded()
     }
 
     deinit {
@@ -73,8 +73,7 @@ final class MobileDictationCoordinator: ObservableObject {
         if let requestID = activeRequestID, intentActivity != nil, recorder.isRecording {
             requestStop(requestID: requestID)
             guard let task = transcriptionTask else { throw MobileRecorderError.couldNotStart }
-            await task.value
-            return statusMessage
+            return await task.value
         }
         // Never replace another recording or an unconsumed result.
         let requestID = UUID()
@@ -97,6 +96,8 @@ final class MobileDictationCoordinator: ObservableObject {
             try exchangeStore?.transition(requestID: requestID, to: .cancelled)
             refreshExchangeState()
         } catch {
+            interruptedRequestID = requestID
+            phase = .failed
             statusMessage = "Recording stopped. Could not update keyboard state."
         }
     }
@@ -124,6 +125,7 @@ final class MobileDictationCoordinator: ObservableObject {
 
     private func startRecording(requestID: UUID, fromIntent: Bool = false) async throws {
         guard let exchangeStore else { throw MobileAppGroupError.containerUnavailable }
+        guard interruptedRequestID != requestID else { throw CancellationError() }
         let exchange = try exchangeStore.load()
         guard exchange.requestID == requestID, exchange.phase == .requestingHandoff else {
             throw MobileDictationExchangeError.requestMismatch
@@ -146,9 +148,7 @@ final class MobileDictationCoordinator: ObservableObject {
         } catch {
             if activeRequestID == requestID {
                 abandonRequest()
-                _ = try? exchangeStore.transition(
-                    requestID: requestID, to: .failed, errorMessage: error.localizedDescription
-                )
+                failRequest(requestID, message: error.localizedDescription)
                 refreshExchangeState()
             }
             throw error
@@ -175,14 +175,14 @@ final class MobileDictationCoordinator: ObservableObject {
             }
         } catch {
             abandonRequest()
-            _ = try? exchangeStore.transition(
-                requestID: requestID, to: .failed, errorMessage: error.localizedDescription
-            )
+            failRequest(requestID, message: error.localizedDescription)
             refreshExchangeState()
         }
     }
 
-    private func transcribe(requestID: UUID, recordingURL: URL, fromIntent: Bool) async {
+    private func transcribe(requestID: UUID, recordingURL: URL, fromIntent: Bool) async -> String {
+        // The Intent awaits this request, even if the UI has moved on.
+        let cancelled = "Dictation cancelled."
         defer {
             try? FileManager.default.removeItem(at: recordingURL)
             if activeRequestID == requestID {
@@ -192,11 +192,11 @@ final class MobileDictationCoordinator: ObservableObject {
                 refreshExchangeState()
             }
         }
-        guard let exchangeStore, activeRequestID == requestID, !Task.isCancelled else { return }
+        guard let exchangeStore, activeRequestID == requestID, !Task.isCancelled else { return cancelled }
         var capturedMetrics: WAVAudioMetrics?
         do {
             let current = try exchangeStore.load()
-            guard current.requestID == requestID, current.phase == .transcribing else { return }
+            guard current.requestID == requestID, current.phase == .transcribing else { return cancelled }
             let wav = try Data(contentsOf: recordingURL)
             guard let metrics = WAVAudioMetrics.analyze(wav) else {
                 throw DictationPipelineError.invalidAudio
@@ -223,7 +223,11 @@ final class MobileDictationCoordinator: ObservableObject {
                 // to a mobile cleanup request.
                 cleaner = makeLiveLLMCleaner(
                     apiKeyProvider: { cleanupKey },
-                    configurationProvider: { try .resolve(provider: cleanupProvider) }
+                    configurationProvider: { try .resolve(provider: cleanupProvider) },
+                    send: { request in
+                        try exchangeStore.requireTranscribing(requestID: requestID)
+                        return try await URLSession.shared.data(for: request)
+                    }
                 )
             } else {
                 cleaner = nil
@@ -243,7 +247,7 @@ final class MobileDictationCoordinator: ObservableObject {
                 )
             )
             try Task.checkCancellation()
-            guard activeRequestID == requestID else { return }
+            guard activeRequestID == requestID else { return cancelled }
             // Commit the matching exchange before history. A cancellation or
             // replacement that won the race must not leave a transcript behind.
             try exchangeStore.transition(requestID: requestID, to: .ready, resultText: result.text)
@@ -252,8 +256,13 @@ final class MobileDictationCoordinator: ObservableObject {
             }
             phase = .ready
             statusMessage = "Done — the Vox keyboard will insert your text."
+            return "Dictation ready for the Vox keyboard."
         } catch where Task.isCancelled || activeRequestID != requestID {
-            return
+            return cancelled
+        } catch MobileDictationExchangeError.requestMismatch {
+            return cancelled
+        } catch MobileDictationExchangeError.invalidTransition {
+            return cancelled
         } catch DictationPipelineError.noSpeech {
             let diagnostic: String
             if let metrics = capturedMetrics {
@@ -266,24 +275,26 @@ final class MobileDictationCoordinator: ObservableObject {
             } else {
                 diagnostic = "We didn’t catch any speech. Please try again."
             }
-            _ = try? exchangeStore.transition(
-                requestID: requestID,
-                to: .failed,
-                errorMessage: diagnostic
-            )
-            statusMessage = diagnostic
+            return failRequest(requestID, message: diagnostic)
         } catch DictationPipelineError.suspectedHallucination {
-            _ = try? exchangeStore.transition(
-                requestID: requestID,
-                to: .failed,
-                errorMessage: "The transcription looked unreliable, so Vox did not insert it."
-            )
+            return failRequest(requestID, message: "The transcription looked unreliable, so Vox did not insert it.")
         } catch {
-            _ = try? exchangeStore.transition(
-                requestID: requestID,
-                to: .failed,
-                errorMessage: error.localizedDescription
-            )
+            return failRequest(requestID, message: error.localizedDescription)
+        }
+    }
+
+    @discardableResult
+    private func failRequest(_ requestID: UUID, message: String) -> String {
+        do {
+            try exchangeStore?.transition(requestID: requestID, to: .failed, errorMessage: message)
+            return message
+        } catch MobileDictationExchangeError.requestMismatch {
+            return "Dictation cancelled."
+        } catch MobileDictationExchangeError.invalidTransition {
+            return "Dictation cancelled."
+        } catch {
+            interruptedRequestID = requestID
+            return "Dictation stopped. Keyboard state is unavailable."
         }
     }
 
@@ -311,11 +322,22 @@ final class MobileDictationCoordinator: ObservableObject {
     }
 
     private func refreshExchangeState() {
-        guard let exchangeStore, let exchange = try? exchangeStore.load() else {
-            if activeRequestID != nil {
-                abandonRequest()
-                statusMessage = "Recording stopped. Keyboard state is unavailable."
+        guard let exchangeStore else { return }
+        let exchange: MobileDictationExchange
+        do {
+            if let interruptedRequestID {
+                exchange = try exchangeStore.reconcileInterruption(requestID: interruptedRequestID)
+                self.interruptedRequestID = nil
+            } else {
+                exchange = try exchangeStore.load()
             }
+        } catch {
+            if let activeRequestID {
+                interruptedRequestID = activeRequestID
+                abandonRequest()
+            }
+            phase = .failed
+            statusMessage = "Keyboard state is unavailable. Retrying…"
             return
         }
         if let requestID = activeRequestID {
