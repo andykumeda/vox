@@ -17,6 +17,11 @@ final class DictationHistoryStoreTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        // Successful writes post on the main queue. Drain pending notifications
+        // before a later test installs its own change observer.
+        let drained = expectation(description: "history notifications delivered")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
         try? FileManager.default.removeItem(at: tempDirectory)
     }
 
