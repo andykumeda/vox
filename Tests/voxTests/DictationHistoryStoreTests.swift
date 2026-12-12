@@ -20,6 +20,40 @@ final class DictationHistoryStoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDirectory)
     }
 
+
+    func testKeychainFailureIsRetriedWithoutChangingTheHistoryFile() throws {
+        struct Locked: Error {}
+        let entry = makeEntry(text: "Saved before lock")
+        XCTAssertTrue(makeStore().record(entry))
+        let original = try Data(contentsOf: historyURL)
+        var locked = true
+        let store = DictationHistoryStore(
+            fileURL: historyURL, decoder: CountingHistoryDecoder(),
+            keyProvider: {
+                if locked { throw Locked() }
+                return self.encryptionKey
+            }, log: { _ in }
+        )
+        XCTAssertFalse(store.record(makeEntry(text: "Blocked")))
+        XCTAssertEqual(try Data(contentsOf: historyURL), original)
+        locked = false
+        XCTAssertEqual(store.list(), [entry])
+        XCTAssertTrue(store.record(makeEntry(text: "Recovered")))
+        XCTAssertEqual(store.list().count, 2)
+    }
+
+    func testRetentionCanPruneExistingEntriesWithoutRecordingAgain() throws {
+        let entry = makeEntry(text: "Existing")
+        try writeEntries([entry])
+        let store = makeStore()
+        let boundary = entry.timestamp.addingTimeInterval(30 * 86400)
+        store.pruneExpired(retention: .thirtyDays, now: boundary)
+        XCTAssertEqual(store.list(), [entry])
+        store.pruneExpired(retention: .thirtyDays, now: boundary.addingTimeInterval(1))
+        XCTAssertEqual(store.list(), [])
+        XCTAssertEqual(makeStore().list(), [])
+    }
+
     func testRecordPreservesMalformedHistory() throws {
         let malformed = Data("{ definitely not valid history".utf8)
         try malformed.write(to: historyURL)

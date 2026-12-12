@@ -227,9 +227,13 @@ final class KeyboardViewController: UIInputViewController {
               current.requestID == requestID,
               [.requestingHandoff, .recording, .stopRequested, .transcribing, .ready].contains(current.phase)
         else { return }
-        _ = try? exchangeStore.transition(requestID: requestID, to: .cancelled)
-        setActiveRequestID(nil)
-        refreshState()
+        do {
+            try exchangeStore.transition(requestID: requestID, to: .cancelled)
+            setActiveRequestID(nil)
+            refreshState()
+        } catch {
+            statusLabel.text = "Could not cancel. Tap Cancel again or stop in Vox."
+        }
     }
 
     private func updateLetterCase() {

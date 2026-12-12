@@ -15,6 +15,17 @@ public enum MobileDictationPhase: String, Codable, Sendable, CaseIterable {
 public struct MobileDictationExchange: Codable, Equatable, Sendable {
     public static let schemaVersion = 1
 
+    public enum RecorderAction: Equatable { case wait, stop, cancel }
+
+    public func action(for activeID: UUID) -> RecorderAction {
+        guard requestID == activeID else { return .cancel }
+        switch phase {
+        case .requestingHandoff, .recording, .transcribing: return .wait
+        case .stopRequested: return .stop
+        case .idle, .ready, .consumed, .cancelled, .failed: return .cancel
+        }
+    }
+
     public var schemaVersion: Int
     public var requestID: UUID?
     public var createdAt: Date?
@@ -58,14 +69,17 @@ public struct MobileDictationExchangeStore: Sendable {
     }
 
     public func load() throws -> MobileDictationExchange {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch CocoaError.fileReadNoSuchFile {
             return MobileDictationExchange()
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let exchange = try decoder.decode(
             MobileDictationExchange.self,
-            from: Data(contentsOf: fileURL)
+            from: data
         )
         guard exchange.schemaVersion == MobileDictationExchange.schemaVersion else {
             throw MobileDictationExchangeError.unsupportedSchema(exchange.schemaVersion)
@@ -75,18 +89,20 @@ public struct MobileDictationExchangeStore: Sendable {
 
     @discardableResult
     public func beginRequest(now: Date = Date(), requestID: UUID = UUID()) throws -> MobileDictationExchange {
-        let current = try load()
-        guard [.idle, .consumed, .cancelled, .failed].contains(current.phase) else {
-            throw MobileDictationExchangeError.requestInProgress
+        try coordinateUpdate {
+            let current = try load()
+            guard [.idle, .consumed, .cancelled, .failed].contains(current.phase) else {
+                throw MobileDictationExchangeError.requestInProgress
+            }
+            let exchange = MobileDictationExchange(
+                requestID: requestID,
+                createdAt: now,
+                updatedAt: now,
+                phase: .requestingHandoff
+            )
+            try save(exchange)
+            return exchange
         }
-        let exchange = MobileDictationExchange(
-            requestID: requestID,
-            createdAt: now,
-            updatedAt: now,
-            phase: .requestingHandoff
-        )
-        try save(exchange)
-        return exchange
     }
 
     @discardableResult
@@ -97,22 +113,24 @@ public struct MobileDictationExchangeStore: Sendable {
         errorMessage: String? = nil,
         now: Date = Date()
     ) throws -> MobileDictationExchange {
-        var exchange = try load()
-        guard exchange.requestID == requestID else {
-            throw MobileDictationExchangeError.requestMismatch
+        try coordinateUpdate {
+            var exchange = try load()
+            guard exchange.requestID == requestID else {
+                throw MobileDictationExchangeError.requestMismatch
+            }
+            guard Self.allowedTransitions[exchange.phase, default: []].contains(phase) else {
+                throw MobileDictationExchangeError.invalidTransition(from: exchange.phase, to: phase)
+            }
+            if phase == .ready, resultText == nil {
+                throw MobileDictationExchangeError.missingResult
+            }
+            exchange.phase = phase
+            exchange.resultText = resultText
+            exchange.errorMessage = errorMessage
+            exchange.updatedAt = now
+            try save(exchange)
+            return exchange
         }
-        guard Self.allowedTransitions[exchange.phase, default: []].contains(phase) else {
-            throw MobileDictationExchangeError.invalidTransition(from: exchange.phase, to: phase)
-        }
-        if phase == .ready, resultText == nil {
-            throw MobileDictationExchangeError.missingResult
-        }
-        exchange.phase = phase
-        exchange.resultText = resultText
-        exchange.errorMessage = errorMessage
-        exchange.updatedAt = now
-        try save(exchange)
-        return exchange
     }
 
     public func consumeReadyResult(requestID: UUID, now: Date = Date()) throws -> String? {
@@ -129,14 +147,29 @@ public struct MobileDictationExchangeStore: Sendable {
     }
 
     public func reset(now: Date = Date()) throws {
-        try save(MobileDictationExchange(updatedAt: now))
+        try coordinateUpdate {
+            try save(MobileDictationExchange(updatedAt: now))
+        }
     }
 
-    private func save(_ exchange: MobileDictationExchange) throws {
+    // The keyboard and host are separate processes. Coordinate the entire
+    // read/check/write, not just the final atomic file replacement.
+    private func coordinateUpdate<T>(_ operation: () throws -> T) throws -> T {
         try FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
+        var coordinationError: NSError?
+        var result: Result<T, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: fileURL, options: .forReplacing, error: &coordinationError) { _ in
+            result = Result { try operation() }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw CocoaError(.fileWriteUnknown) }
+        return try result.get()
+    }
+
+    private func save(_ exchange: MobileDictationExchange) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys]

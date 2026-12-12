@@ -5,6 +5,8 @@ import VoxCore
 
 @MainActor
 final class MobileDictationCoordinator: ObservableObject {
+    static let shared = MobileDictationCoordinator()
+
     @Published private(set) var phase: MobileDictationPhase = .idle
     @Published private(set) var statusMessage = "Ready"
     @Published private(set) var activeRequestID: UUID?
@@ -17,9 +19,10 @@ final class MobileDictationCoordinator: ObservableObject {
     private let exchangeStore: MobileDictationExchangeStore?
     private var pollTimer: Timer?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
-    private var startingRequestID: UUID?
+    private var transcriptionTask: Task<Void, Never>?
+    private var intentActivity: IntentRecordingActivity?
 
-    init() {
+    private init() {
         settings = MobileSettings()
         history = MobileHistoryStore()
         let dictionaryURL = try? MobileAppGroup.dictionaryURL()
@@ -48,7 +51,7 @@ final class MobileDictationCoordinator: ObservableObject {
             statusMessage = "The dictation link was invalid."
             return
         }
-        Task { await startRecording(requestID: requestID) }
+        Task { try? await startRecording(requestID: requestID) }
     }
 
     func startTestDictation() {
@@ -59,10 +62,27 @@ final class MobileDictationCoordinator: ObservableObject {
         do {
             let exchange = try exchangeStore.beginRequest()
             guard let requestID = exchange.requestID else { return }
-            Task { await startRecording(requestID: requestID) }
+            Task { try? await startRecording(requestID: requestID) }
         } catch {
             statusMessage = error.localizedDescription
         }
+    }
+
+    func toggleIntent() async throws -> String {
+        guard let exchangeStore else { throw MobileAppGroupError.containerUnavailable }
+        if let requestID = activeRequestID, intentActivity != nil, recorder.isRecording {
+            requestStop(requestID: requestID)
+            guard let task = transcriptionTask else { throw MobileRecorderError.couldNotStart }
+            await task.value
+            return statusMessage
+        }
+        // Never replace another recording or an unconsumed result.
+        let requestID = UUID()
+        try exchangeStore.beginRequest(requestID: requestID)
+        UserDefaults(suiteName: MobileAppGroup.identifier)?
+            .set(requestID.uuidString, forKey: "keyboard.activeRequestID")
+        try await startRecording(requestID: requestID, fromIntent: true)
+        return "Vox is recording."
     }
 
     func stopRecording() {
@@ -72,108 +92,117 @@ final class MobileDictationCoordinator: ObservableObject {
 
     func cancel() {
         guard let requestID = activeRequestID else { return }
-        recorder.cancel()
+        abandonRequest()
         do {
-            _ = try exchangeStore?.transition(requestID: requestID, to: .cancelled)
+            try exchangeStore?.transition(requestID: requestID, to: .cancelled)
+            refreshExchangeState()
         } catch {
-            dlog("iOS cancel transition failed: \(error.localizedDescription)")
+            statusMessage = "Recording stopped. Could not update keyboard state."
         }
+    }
+
+    private func abandonRequest() {
+        transcriptionTask?.cancel()
+        transcriptionTask = nil
+        recorder.cancel()
+        intentActivity?.end()
+        intentActivity = nil
         finishBackgroundTask()
         activeRequestID = nil
-        refreshExchangeState()
     }
 
     func resetExchangeState() {
-        recorder.cancel()
+        abandonRequest()
         guard let exchangeStore else { return }
         do {
             try exchangeStore.reset()
-            activeRequestID = nil
             refreshExchangeState()
         } catch {
             statusMessage = "Could not reset dictation state."
         }
     }
 
-    private func startRecording(requestID: UUID) async {
-        guard startingRequestID != requestID else { return }
-        startingRequestID = requestID
-        defer {
-            if startingRequestID == requestID {
-                startingRequestID = nil
-            }
+    private func startRecording(requestID: UUID, fromIntent: Bool = false) async throws {
+        guard let exchangeStore else { throw MobileAppGroupError.containerUnavailable }
+        let exchange = try exchangeStore.load()
+        guard exchange.requestID == requestID, exchange.phase == .requestingHandoff else {
+            throw MobileDictationExchangeError.requestMismatch
         }
-        guard let exchangeStore else { return }
+        guard activeRequestID != requestID else { return }
+        if activeRequestID != nil { abandonRequest() }
+        activeRequestID = requestID
+        beginBackgroundTask(requestID: requestID)
         do {
-            let exchange = try exchangeStore.load()
-            guard exchange.requestID == requestID,
-                  exchange.phase == .requestingHandoff
-            else {
-                throw MobileDictationExchangeError.requestMismatch
+            if fromIntent { intentActivity = try IntentRecordingActivity() }
+            _ = try await recorder.start(requestID: requestID) {
+                let latest = try exchangeStore.load()
+                return self.activeRequestID == requestID && latest.requestID == requestID
+                    && latest.phase == .requestingHandoff
             }
-            activeRequestID = requestID
-            beginBackgroundTask()
-            _ = try await recorder.start(requestID: requestID)
-            _ = try exchangeStore.transition(requestID: requestID, to: .recording)
+            guard activeRequestID == requestID else { throw CancellationError() }
+            try exchangeStore.transition(requestID: requestID, to: .recording)
             phase = .recording
             statusMessage = "Recording — swipe back to your app, then tap Stop in the Vox keyboard."
         } catch {
-            recorder.cancel()
-            _ = try? exchangeStore.transition(
-                requestID: requestID,
-                to: .failed,
-                errorMessage: error.localizedDescription
-            )
-            finishBackgroundTask()
-            activeRequestID = nil
-            refreshExchangeState()
+            if activeRequestID == requestID {
+                abandonRequest()
+                _ = try? exchangeStore.transition(
+                    requestID: requestID, to: .failed, errorMessage: error.localizedDescription
+                )
+                refreshExchangeState()
+            }
+            throw error
         }
     }
 
     private func requestStop(requestID: UUID) {
-        guard let exchangeStore else { return }
+        guard let exchangeStore, activeRequestID == requestID, transcriptionTask == nil else { return }
         do {
             let current = try exchangeStore.load()
+            guard current.requestID == requestID else { throw MobileDictationExchangeError.requestMismatch }
             if current.phase == .recording {
-                _ = try exchangeStore.transition(requestID: requestID, to: .stopRequested)
+                try exchangeStore.transition(requestID: requestID, to: .stopRequested)
             }
-            guard let recordingURL = recorder.stop() else {
-                throw MobileRecorderError.couldNotStart
-            }
-            _ = try exchangeStore.transition(requestID: requestID, to: .transcribing)
+            guard let recordingURL = recorder.stop() else { throw MobileRecorderError.couldNotStart }
+            try exchangeStore.transition(requestID: requestID, to: .transcribing)
+            let fromIntent = intentActivity != nil
+            intentActivity?.end()
+            intentActivity = nil
             phase = .transcribing
             statusMessage = "Transcribing…"
-            Task { await transcribe(requestID: requestID, recordingURL: recordingURL) }
+            transcriptionTask = Task {
+                await transcribe(requestID: requestID, recordingURL: recordingURL, fromIntent: fromIntent)
+            }
         } catch {
-            recorder.cancel()
+            abandonRequest()
             _ = try? exchangeStore.transition(
-                requestID: requestID,
-                to: .failed,
-                errorMessage: error.localizedDescription
+                requestID: requestID, to: .failed, errorMessage: error.localizedDescription
             )
-            finishBackgroundTask()
             refreshExchangeState()
         }
     }
 
-    private func transcribe(requestID: UUID, recordingURL: URL) async {
+    private func transcribe(requestID: UUID, recordingURL: URL, fromIntent: Bool) async {
         defer {
             try? FileManager.default.removeItem(at: recordingURL)
-            finishBackgroundTask()
-            activeRequestID = nil
-            refreshExchangeState()
+            if activeRequestID == requestID {
+                transcriptionTask = nil
+                finishBackgroundTask()
+                activeRequestID = nil
+                refreshExchangeState()
+            }
         }
-        guard let exchangeStore else { return }
+        guard let exchangeStore, activeRequestID == requestID, !Task.isCancelled else { return }
         var capturedMetrics: WAVAudioMetrics?
         do {
+            let current = try exchangeStore.load()
+            guard current.requestID == requestID, current.phase == .transcribing else { return }
             let wav = try Data(contentsOf: recordingURL)
             guard let metrics = WAVAudioMetrics.analyze(wav) else {
                 throw DictationPipelineError.invalidAudio
             }
             capturedMetrics = metrics
             let provider = try settings.validatedDictationProvider()
-            let cleanupProvider = try settings.validatedCleanupProvider()
-            let cleanupKey = settings.readAPIKey(provider: cleanupProvider)
             guard let apiKey = settings.readAPIKey(provider: provider)?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !apiKey.isEmpty
             else {
@@ -185,11 +214,20 @@ final class MobileDictationCoordinator: ObservableObject {
                 modelProvider: { ServiceConfiguration.value(provider == .openrouter ? .openrouterDictationModel : .openaiDictationModel) },
                 apiKeyProvider: { apiKey }
             )
-            let cleaner = makeLiveLLMCleaner(
-                apiKeyProvider: { cleanupKey },
-                dictionaryProvider: { self.dictionary.entries },
-                configurationProvider: { try .resolve(provider: cleanupProvider) }
-            )
+            let cleanupEnabled = !fromIntent && settings.smartCleanupEnabled
+            let cleaner: CleanupProcessor.LLMCleanFunc?
+            if cleanupEnabled {
+                let cleanupProvider = try settings.validatedCleanupProvider()
+                let cleanupKey = settings.readAPIKey(provider: cleanupProvider)
+                // Apply replacements locally. Never append the complete dictionary
+                // to a mobile cleanup request.
+                cleaner = makeLiveLLMCleaner(
+                    apiKeyProvider: { cleanupKey },
+                    configurationProvider: { try .resolve(provider: cleanupProvider) }
+                )
+            } else {
+                cleaner = nil
+            }
             let pipeline = DictationPipeline(
                 transcribe: { wav, mode in
                     try await transcriber.transcribe(wav: wav, mode: mode)
@@ -200,22 +238,22 @@ final class MobileDictationCoordinator: ObservableObject {
                 recording: DictationRecording(wav: wav, metrics: metrics),
                 configuration: DictationConfiguration(
                     mode: .prose,
-                    smartCleanupEnabled: settings.smartCleanupEnabled,
-                    dictionaryEntries: dictionary.entries
+                    smartCleanupEnabled: cleanupEnabled,
+                    dictionaryEntries: fromIntent ? [] : dictionary.entries
                 )
             )
-            history.record(
-                text: result.text,
-                rawText: result.rawText,
-                durationSec: metrics.durationSec
-            )
-            _ = try exchangeStore.transition(
-                requestID: requestID,
-                to: .ready,
-                resultText: result.text
-            )
+            try Task.checkCancellation()
+            guard activeRequestID == requestID else { return }
+            // Commit the matching exchange before history. A cancellation or
+            // replacement that won the race must not leave a transcript behind.
+            try exchangeStore.transition(requestID: requestID, to: .ready, resultText: result.text)
+            if !fromIntent {
+                history.record(text: result.text, rawText: result.rawText, durationSec: metrics.durationSec)
+            }
             phase = .ready
             statusMessage = "Done — the Vox keyboard will insert your text."
+        } catch where Task.isCancelled || activeRequestID != requestID {
+            return
         } catch DictationPipelineError.noSpeech {
             let diagnostic: String
             if let metrics = capturedMetrics {
@@ -254,14 +292,6 @@ final class MobileDictationCoordinator: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.refreshExchangeState()
-                if let requestID = self.activeRequestID,
-                   let exchangeStore = self.exchangeStore,
-                   let current = try? exchangeStore.load(),
-                   current.requestID == requestID,
-                   current.phase == .stopRequested,
-                   self.recorder.isRecording {
-                    self.requestStop(requestID: requestID)
-                }
             }
         }
         if let pollTimer {
@@ -277,18 +307,27 @@ final class MobileDictationCoordinator: ObservableObject {
               exchange.phase == .requestingHandoff,
               let requestID = exchange.requestID
         else { return }
-        Task { await startRecording(requestID: requestID) }
+        Task { try? await startRecording(requestID: requestID) }
     }
 
     private func refreshExchangeState() {
-        guard let exchangeStore,
-              let exchange = try? exchangeStore.load()
-        else { return }
-        phase = exchange.phase
-        if activeRequestID == nil,
-           [.requestingHandoff, .recording, .stopRequested, .transcribing].contains(exchange.phase) {
-            activeRequestID = exchange.requestID
+        guard let exchangeStore, let exchange = try? exchangeStore.load() else {
+            if activeRequestID != nil {
+                abandonRequest()
+                statusMessage = "Recording stopped. Keyboard state is unavailable."
+            }
+            return
         }
+        if let requestID = activeRequestID {
+            switch exchange.action(for: requestID) {
+            case .cancel: abandonRequest()
+            case .stop:
+                requestStop(requestID: requestID)
+                return
+            case .wait: break
+            }
+        }
+        phase = exchange.phase
         switch exchange.phase {
         case .idle: statusMessage = "Ready"
         case .requestingHandoff: statusMessage = "Opening Vox to start the microphone…"
@@ -302,10 +341,11 @@ final class MobileDictationCoordinator: ObservableObject {
         }
     }
 
-    private func beginBackgroundTask() {
+    private func beginBackgroundTask(requestID: UUID) {
         finishBackgroundTask()
         backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "Vox dictation") { [weak self] in
             Task { @MainActor [weak self] in
+                guard self?.activeRequestID == requestID else { return }
                 self?.cancel()
             }
         }

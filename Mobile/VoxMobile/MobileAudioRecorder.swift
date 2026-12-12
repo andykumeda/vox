@@ -16,10 +16,12 @@ final class MobileAudioRecorder: NSObject, AVAudioRecorderDelegate {
         }
     }
 
-    func start(requestID: UUID) async throws -> URL {
+    func start(requestID: UUID, stillRequested: () throws -> Bool) async throws -> URL {
         guard await requestPermission() else {
             throw MobileRecorderError.permissionDenied
         }
+        try Task.checkCancellation()
+        guard try stillRequested() else { throw CancellationError() }
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(
             .record,
@@ -32,6 +34,7 @@ final class MobileAudioRecorder: NSObject, AVAudioRecorderDelegate {
         let url = try MobileAppGroup.recordingsDirectory()
             .appendingPathComponent("\(requestID.uuidString).wav")
         try? FileManager.default.removeItem(at: url)
+        recordingURL = url
         let settings: [String: Any] = [
             AVFormatIDKey: Int(kAudioFormatLinearPCM),
             AVSampleRateKey: 16_000,
@@ -48,7 +51,6 @@ final class MobileAudioRecorder: NSObject, AVAudioRecorderDelegate {
             throw MobileRecorderError.couldNotStart
         }
         self.recorder = recorder
-        recordingURL = url
         return url
     }
 

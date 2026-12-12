@@ -22,17 +22,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AutoRelaunch.installAndHandOffIfNeeded()
         let transcriptStore = MeetingTranscriptStore()
         transcriptStore.recoverInFlightSessions()
+        DictationHistoryStore.shared.pruneExpired(retention: AppSettings.dictationHistoryRetention)
         let dictDeleted = RecordingArchive.purgeOlderThan(.distantFuture)
         Task.detached(priority: .utility) { transcriptStore.applyAudioRetention() }
         if dictDeleted > 0 { dlog("privacy audio sweep: dictation=\(dictDeleted)") }
         for name in [Notification.Name.NSCalendarDayChanged, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                DictationHistoryStore.shared.pruneExpired(retention: AppSettings.dictationHistoryRetention)
                 Task.detached(priority: .utility) { MeetingTranscriptStore().applyAudioRetention() }
             }
         }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { _ in
+            DictationHistoryStore.shared.pruneExpired(retention: AppSettings.dictationHistoryRetention)
             Task.detached(priority: .utility) { MeetingTranscriptStore().applyAudioRetention() }
         }
         let recovery = MeetingRecoveryScheduler(session: .shared, store: transcriptStore)

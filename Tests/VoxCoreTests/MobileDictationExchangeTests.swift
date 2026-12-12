@@ -3,6 +3,26 @@ import XCTest
 @testable import VoxCore
 
 final class MobileDictationExchangeTests: XCTestCase {
+
+    func testCancellationAndReplacementStopOnlyTheOriginalRecorder() throws {
+        let id = UUID()
+        try store.beginRequest(requestID: id)
+        try store.transition(requestID: id, to: .recording)
+        XCTAssertEqual(try store.load().action(for: id), .wait)
+        try store.transition(requestID: id, to: .stopRequested)
+        XCTAssertEqual(try store.load().action(for: id), .stop)
+        try store.transition(requestID: id, to: .transcribing)
+        try store.transition(requestID: id, to: .cancelled)
+        XCTAssertEqual(try store.load().action(for: id), .cancel)
+        XCTAssertThrowsError(try store.transition(requestID: id, to: .ready, resultText: "Too late"))
+        let replacement = UUID()
+        try store.beginRequest(requestID: replacement)
+        XCTAssertEqual(try store.load().action(for: id), .cancel)
+        XCTAssertEqual(try store.load().action(for: replacement), .wait)
+        try store.reset()
+        XCTAssertEqual(try store.load().action(for: replacement), .cancel)
+    }
+
     func testActiveRequestCannotBeReplaced() throws {
         let first = try store.beginRequest()
 
