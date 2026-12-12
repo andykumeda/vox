@@ -4,8 +4,11 @@ import SwiftUI
 struct ServiceSettingsView: View {
     @AppStorage("cleanupProvider") private var cleanupProvider = "followDictation"
     @AppStorage("summaryProvider") private var summaryProvider = "followDictation"
+    private static let serviceKeys = ServiceConfiguration.Key.allCases.filter {
+        ![.dictationProvider, .cleanupProvider, .summaryProvider, .meetingProvider].contains($0)
+    }
     @State private var overrides: [ServiceConfiguration.Key: String] = Dictionary(
-        uniqueKeysWithValues: ServiceConfiguration.Key.allCases.filter { ![.dictationProvider, .cleanupProvider, .summaryProvider, .meetingProvider].contains($0) }.map {
+        uniqueKeysWithValues: serviceKeys.map {
             ($0, UserDefaults.standard.string(forKey: $0.settingsName) ?? "")
         }
     )
@@ -21,9 +24,9 @@ struct ServiceSettingsView: View {
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("API and service configuration") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Blank fields use the bundled defaults shown as placeholders. Environment variables override saved fields. Endpoints must use HTTPS and the selected provider’s response format. Restart Vox after changing meetingChunkDuration or meetingRetryDelays.")
+                    Text("Blank fields use the bundled defaults shown as placeholders. Environment variables override saved fields. Endpoints must use HTTPS and the selected provider’s response format. Restart Vox after changing meetingChunkDuration.")
                         .font(.caption).foregroundStyle(.secondary)
-                    ForEach(ServiceConfiguration.Key.allCases.filter { ![.dictationProvider, .cleanupProvider, .summaryProvider, .meetingProvider].contains($0) }, id: \.self) { key in
+                    ForEach(Self.serviceKeys, id: \.self) { key in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(key.rawValue).font(.caption).fontWeight(.medium)
                             TextField(ServiceConfiguration.defaultValue(key), text: Binding(
@@ -42,7 +45,7 @@ struct ServiceSettingsView: View {
                             try ServiceConfiguration.save(overrides.mapValues {
                                 $0.trimmingCharacters(in: .whitespacesAndNewlines)
                             })
-                            result = "Service configuration saved. Applies to new requests."
+                            result = "Service configuration saved. Restart Vox if you changed meetingChunkDuration."
                         } catch { result = error.localizedDescription }
                     }
                     if let result { Text(result).font(.caption) }

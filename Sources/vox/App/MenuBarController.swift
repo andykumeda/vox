@@ -444,22 +444,11 @@ final class MenuBarController: NSObject {
 
         // Meeting capture takes visual priority over dictation states. The icon, color,
         // pulse and tooltip are all distinct so the user can never miss it.
-        if MeetingTranscriptionSession.shared.isActive {
-            let status = MeetingTranscriptionSession.shared.statusSnapshot
-            let symbol: String
-            let color: NSColor
-            let tooltip: String
-            switch status {
-            case .recording:
-                symbol = "record.circle.fill"; color = .systemRed
-                tooltip = "Vox — MEETING RECORDING (open Meeting → Stop)"
-            case .chunking, .transcribing:
-                symbol = "waveform.circle.fill"; color = .systemOrange
-                tooltip = "Vox — meeting transcribing…"
-            default:
-                symbol = "record.circle.fill"; color = .systemRed
-                tooltip = "Vox — meeting active"
-            }
+        if let status = MeetingTranscriptionSession.shared.statusSnapshot, status.isActive {
+            let recording = status == .recording
+            let symbol = recording ? "record.circle.fill" : "waveform.circle.fill"
+            let color: NSColor = recording ? .systemRed : .systemOrange
+            let tooltip = recording ? "Vox — meeting recording. Open Meeting to stop." : "Vox — processing meeting…"
             let candidates = [symbol, "record.circle", "circle.fill", "mic.fill"]
             let base = candidates.lazy
                 .compactMap { NSImage(systemSymbolName: $0, accessibilityDescription: "Vox meeting") }
@@ -469,9 +458,9 @@ final class MenuBarController: NSObject {
             tinted?.isTemplate = false
             button.image = tinted
             button.contentTintColor = nil
-            button.title = (button.image == nil) ? "● REC" : ""
+            button.title = (button.image == nil) ? (recording ? "● REC" : "Processing…") : ""
             button.toolTip = tooltip
-            if status == .recording {
+            if recording {
                 startPulsing()
             } else {
                 stopPulsing()
@@ -485,13 +474,10 @@ final class MenuBarController: NSObject {
         case .idle:
             button.image = appIconForMenuBar(commandMode: cmd)
             button.contentTintColor = nil
-        case .starting:
-            button.image = appIconForMenuBar(badgeColor: .systemOrange, commandMode: cmd)
-            button.contentTintColor = nil
         case .recording:
             button.image = appIconForMenuBar(badgeColor: .systemRed, commandMode: cmd)
             button.contentTintColor = nil
-        case .transcribing:
+        case .starting, .transcribing:
             button.image = appIconForMenuBar(badgeColor: .systemOrange, commandMode: cmd)
             button.contentTintColor = nil
         case .error:
@@ -793,8 +779,8 @@ final class MenuBarController: NSObject {
                 }
                 await MainActor.run {
                     for (i, key) in processed.suffixKeys.enumerated() {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + pasteDelay + 0.18 * Double(i)) {
-                            self.injector.sendKey(key)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + pasteDelay + 0.18 * Double(i)) { [injector = self.injector] in
+                            injector.sendKey(key)
                         }
                     }
                     self.finishDictationPipeline(hadError: false)

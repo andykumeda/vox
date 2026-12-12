@@ -7,9 +7,9 @@ The Mac changes ship together. The iPhone target is built separately.
 | --- | --- | --- |
 | Obsolete code and tests | Verified | Remove unused helpers and the test-only retention bypass. Exercise the real retention and migration paths with temporary fixtures. |
 | Meetings | Verified | Display consistent timing, attribution and selection. Check the HUD, transcript formatter and session tests. |
-| Mac settings and history | In progress | Show current shortcuts, truthful retention and provider guidance, and safe destructive actions. Check settings tests and rendered views. |
+| Mac settings and history | Verified | Show current shortcuts, truthful retention and provider guidance, and safe destructive actions. Check settings tests and rendered views. |
 | iPhone | Verified | Eliminate the disconnected test request. Check keyboard states, exchange tests and the generic iOS build. |
-| Delivery | Not started | Run the integrated suite and dictation regression, verify the signed app, DMG and published feed. |
+| Delivery | In progress | Run the integrated suite and dictation regression, verify the signed app, DMG and published feed. |
 
 The audit excludes generated outputs, unrelated worktrees, user files and
 credentials. Historical release records, input migrations, deliberately deferred
@@ -51,3 +51,39 @@ summary request. A 640 by 380 point AppKit rendering with a long synthetic
 title exposed an ellipsized Copy action. The corrected rendering showed the
 full title and actions, high-contrast speaker names and an hour timestamp.
 Live capture, provider responses and external export destinations remain untested.
+
+## Mac settings and history verification
+
+Home follows the configured recording shortcut, displays full dictations and
+opens a recent meeting directly. Settings shows conflicts, keeps disabled keys
+visible, and confirms before clearing history, resetting totals or removing
+a key. The shared key field reports deletion failures. The settings text and
+Help explain immediate retention changes and separate configuration saves.
+The meeting hotkey defaults to Shift-Command-M. Existing bindings are preserved.
+
+All 68 focused settings, history, hotkey, menu and routing tests passed.
+Synthetic AppKit renders in light and dark appearance covered an empty key
+field, retention and a conflict between Record and Meeting. The suite uses
+temporary files for clear-success and malformed-history checks. No live
+credentials or history were cleared. A scoped test lock and a value capture
+for delayed suffix keys removed the baseline Swift concurrency diagnostics.
+
+## Larger recommendations
+
+1. Group Settings by task and add search. Keep the active providers and any
+   environment overrides visible beside their controls. Test finding a shortcut
+   and changing a provider without scrolling through advanced service fields.
+2. Add search and date filters for dictations and meetings. Home currently
+   shows only the latest 20 dictations and ten meetings. Keep search local and
+   verify that deleted history disappears from results.
+3. Validate handoff, permissions and return-to-keyboard prompts on an iPhone
+   before expanding mobile onboarding. Include VoiceOver and a denied Full
+   Access case as well as normal Notes insertion.
+
+## Integration
+
+All 636 tests passed with SwiftPM's native build system, up from 630 after
+two duplicate removals and eight additional cases. The dictation regression
+script passed all seven fixtures with quality 1.0 and zero failures. The
+temporary native-build wrapper keeps the local Xcode 27 Sparkle loader
+workaround outside the repository. No CI gates or dependencies changed.

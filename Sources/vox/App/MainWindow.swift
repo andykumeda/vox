@@ -179,10 +179,10 @@ private struct MainWindowRootView: View {
         } detail: {
             switch selection.current {
             case .home:       HomeView()
-            case .meeting:    MeetingDestinationView()
-            case .settings:   SettingsDestinationView()
+            case .meeting:    MeetingTranscriptsView()
+            case .settings:   SettingsView(keychain: KeychainStore())
             case .personalization: PersonalizationDestinationView(selection: selection)
-            case .help:       HelpDestinationView()
+            case .help:       HelpView()
             }
         }
         .frame(minWidth: 900, minHeight: 520)
@@ -267,7 +267,7 @@ private struct HomeView: View {
                     .font(.title3)
                     .fontWeight(.semibold)
                 if dictationHistory.isEmpty {
-                    Text("No dictations yet — hold Fn to record one.")
+                    Text(AppSettings.recordHotkey.recordingHint(ignored: AppSettings.ignoreRecordHotkey))
                         .foregroundStyle(.secondary)
                         .padding(.vertical, 6)
                 } else {
@@ -297,7 +297,11 @@ private struct HomeView: View {
                 } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(meetings.prefix(10), id: \.id) { m in
-                            meetingRow(m)
+                            Button { MeetingTranscriptsWindow.shared.show(selecting: m.id) } label: {
+                                meetingRow(m).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Open meeting transcript")
                             Divider()
                         }
                     }
@@ -326,7 +330,7 @@ private struct HomeView: View {
             statCard(label: "Dictations", value: "\(totals.calls)")
             statCard(label: "Words", value: "\(totals.words)")
             statCard(label: "Audio", value: formatSeconds(totals.audioSeconds))
-            statCard(label: "Spend", value: String(format: "$%.4f", totals.usd))
+            statCard(label: "Est. cost", value: String(format: "$%.4f", totals.usd))
         }
     }
 
@@ -363,7 +367,6 @@ private struct HomeView: View {
                     .font(.caption2).foregroundStyle(.tertiary)
             }
             Text(e.text)
-                .lineLimit(3)
                 .textSelection(.enabled)
             if e.rawText != e.text {
                 DisclosureGroup("Raw vs final") {
@@ -411,14 +414,6 @@ private struct HomeView: View {
     }
 }
 
-private struct MeetingDestinationView: View {
-    var body: some View { MeetingTranscriptsView() }
-}
-
-private struct SettingsDestinationView: View {
-    var body: some View { SettingsView(keychain: KeychainStore()) }
-}
-
 private struct PersonalizationDestinationView: View {
     @ObservedObject var selection: SidebarSelection
 
@@ -445,8 +440,4 @@ private struct PersonalizationDestinationView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
-}
-
-private struct HelpDestinationView: View {
-    var body: some View { HelpView() }
 }

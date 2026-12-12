@@ -123,14 +123,15 @@ public final class DictationHistoryStore {
         }
     }
 
-    public func clear() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            guard self.writeAll([]) else { return }
+    func clear(completion: @escaping (Bool) -> Void) {
+        queue.async { [self] in
+            guard case .success = readAll(), writeAll([]) else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
             DispatchQueue.main.async {
-                NotificationCenter.default.post(
-                    name: .dictationHistoryDidChange, object: nil
-                )
+                NotificationCenter.default.post(name: .dictationHistoryDidChange, object: nil)
+                completion(true)
             }
         }
     }

@@ -2,9 +2,9 @@
 
 ## Getting started
 
-Open the Vox menu-bar icon → **Settings**, save your OpenAI API key (or select **Dictation provider → OpenRouter** and **Save API keys**), and grant Microphone, Input Monitoring, and Accessibility in System Settings → Privacy & Security. Meeting transcription also needs Screen Recording. One **Save API keys** button saves all entered provider keys; other settings save automatically.
+Open the Vox menu-bar icon → **Settings**, save your OpenAI API key (or select **Dictation provider → OpenRouter** and **Save API keys**), and grant Microphone, Input Monitoring, and Accessibility in System Settings → Privacy & Security. Meeting transcription also needs Screen Recording. Use **Save API keys** to store all entered keys. Blank fields keep saved keys. **Clear…** asks before removing a key. For advanced settings, use **Save service configuration**. Restart Vox after changing `meetingChunkDuration`.
 
-The menu contains **Dashboard**, **Meeting**, **Paste Last Transcription**, **Settings**, **Check for Updates…**, **Help**, and **Quit Vox**. Dashboard opens Home with recent dictations and meetings. **Quit Vox** stops the app normally; closing a window does not quit it.
+The menu contains **Dashboard**, **Meeting**, **Paste Last Transcription**, **Settings**, **Check for Updates…**, **Help**, and **Quit Vox**. Dashboard opens Home with full recent dictations and meetings. Click a meeting to open its transcript. **Quit Vox** stops the app normally; closing a window does not quit it.
 
 ## Recording
 
@@ -68,7 +68,7 @@ A replacement that ends with one of these words fires that key after pasting:
 Enable **Meeting Transcription (Beta) → Enable Meeting Mode** in Settings and acknowledge participant consent before recording. Vox transcribes meetings by capturing system audio (the people on
 the call, mixed by Zoom/Meet/etc) and your local mic in parallel.
 
-- Press the **Meeting hotkey** (default `⌃⌥⇧M`) to toggle the floating Meeting
+- Press the **Meeting hotkey** (default `⇧⌘M`) to toggle the floating Meeting
   panel. Pick **Meeting** from the menu-bar dropdown or select the **Meeting**
   section in the Vox window to open the Meeting view and bring the panel
   forward.
@@ -79,9 +79,10 @@ the call, mixed by Zoom/Meet/etc) and your local mic in parallel.
   **Meeting** menu.
 - Choose the provider under Settings → **Meeting Transcription (Beta)**. Deepgram Nova-3 uses a Deepgram API key, transcribes each captured source separately, and labels your microphone by source and remote voices with anonymous speaker labels; OpenAI Whisper uses your OpenAI key and separates your microphone (Microphone) from system audio (Other). OpenRouter uses your saved OpenRouter key with a separate meeting model (default `microsoft/mai-transcribe-2`), converting meeting chunks to mono WAV for upload. Change `openrouterMeetingModel` under **API and service configuration** and click **Save service configuration**. The model must return timestamps. Optional JSON `openrouterMeetingProviderOptions` can enable speaker labels, which remain scoped to each chunk rather than identifying the same person throughout a meeting. Vox retries temporary meeting provider failures within the configured meeting retry budget, honors OpenRouter Retry-After, and reports persistent failures. Completed Deepgram sources remain visible if a later source fails. If a transcript cannot be saved, Vox alerts you and retries the save before starting another meeting. Available audio for an incomplete meeting is protected across restart, including when recording retention is off.
 - When you click Stop, Vox transcribes via the configured meeting provider,
-  interleaves segments by time, and opens the transcript browser.
+  interleaves segments by time, and opens that meeting in the transcript browser.
 - Select a saved meeting and click **Copy Transcript** to put its plain-text
   transcript on the clipboard. Use **Export…** to save plain or timestamped text.
+  Both actions require text and work with partial results.
 - Vox automatically retries eligible failed or incomplete meetings with preserved
   audio at startup, on wake, and periodically (default every hour, configurable as `meetingRecoveryInterval` in seconds under **API and service configuration**). It uses the current meeting provider;
   re-uploading audio may incur additional charges. The existing transcript remains
@@ -132,10 +133,10 @@ panel when you're ready. Disable any time in Settings.
 
 ### Meeting summary
 
-Settings → Meeting Transcription (Beta) → **Generate meeting summary after transcription**
+Settings → Meeting Transcription (Beta) → **Generate a summary after transcription**
 (default on). After Vox finishes transcribing, it sends the segments
 to the configured summary provider and model and stores a markdown summary with key decisions and
-action items. The summary appears at the top of the transcript browser
+action items. The microphone label identifies the audio source and can include multiple voices. The summary appears at the top of the transcript browser
 (click the **Summary** disclosure to expand). Summary requests respect the configured transcript character limit (60,000 by default) and are
 billed separately by the selected provider; Vox's dictation usage estimate excludes them.
 Without the selected provider's key or if summarization fails, the transcript remains available
@@ -162,12 +163,19 @@ without a summary.
 Settings → Hotkeys lets you rebind:
 - **Record dictation** (default Fn, press-and-hold).
 - **Toggle mode** (default `⌃⌥M`, tap).
-- **Meeting panel** (default `⌃⌥⇧M`, tap — toggles the floating Meeting panel).
+- **Meeting panel** (default `⇧⌘M`, tap — toggles the floating Meeting panel).
 - **Paste last transcription** (disabled by default — pick a combo to enable).
   Re-pastes the most recent dictation into the focused app. Also available
   from the Vox menu bar → "Paste Last Transcription".
 
+If two enabled actions use the same shortcut, Settings names both. Change or
+disable one. **Reset hotkeys to defaults** restores all four assignments.
+
 ## History and privacy
+
+**Clear dictations…** asks before permanently deleting raw and final dictations
+on this Mac. If Vox cannot read the file, it preserves it. **Reset totals…**
+clears usage counters separately. Neither action deletes meetings.
 
 Dashboard → Home shows recent dictations. **Raw vs final** appears only when the original speech-to-text result differs from the final text; identical results have no disclosure. Audio is deleted after processing, so this comparison cannot establish what was actually spoken.
 

@@ -59,6 +59,28 @@ final class DictationHistoryStoreTests: XCTestCase {
         XCTAssertEqual(makeStore().list(), [])
     }
 
+    func testClearDeletesReadableHistoryAndPreservesDamagedFiles() throws {
+        let store = makeStore()
+        XCTAssertTrue(store.record(makeEntry(text: "Temporary")))
+        let cleared = expectation(description: "History cleared")
+        store.clear { success in
+            XCTAssertTrue(success)
+            cleared.fulfill()
+        }
+        wait(for: [cleared], timeout: 2)
+        XCTAssertEqual(makeStore().list(), [])
+
+        let original = Data("Unreadable history".utf8)
+        try original.write(to: historyURL)
+        let refused = expectation(description: "Clear failed safely")
+        store.clear { success in
+            XCTAssertFalse(success)
+            refused.fulfill()
+        }
+        wait(for: [refused], timeout: 2)
+        XCTAssertEqual(try Data(contentsOf: historyURL), original)
+    }
+
     func testRecordPreservesMalformedHistory() throws {
         let malformed = Data("{ definitely not valid history".utf8)
         try malformed.write(to: historyURL)

@@ -691,12 +691,7 @@ final class MeetingTranscriptionSessionTests: XCTestCase {
             apiKey: { "sk-test" },
             preflight: { .success(()) },
             systemRecorderFactory: {
-                let block: Bool = {
-                    blockLock.lock()
-                    defer { blockLock.unlock() }
-                    return shouldBlockFactory
-                }()
-                if block {
+                if blockLock.withLock({ shouldBlockFactory }) {
                     enteredFactory.fulfill()
                     releaseFactory.wait()
                 }
@@ -719,9 +714,7 @@ final class MeetingTranscriptionSessionTests: XCTestCase {
         XCTAssertFalse(session.isActive)
         XCTAssertNil(session.activeSessionID)
 
-        blockLock.lock()
-        shouldBlockFactory = false
-        blockLock.unlock()
+        blockLock.withLock { shouldBlockFactory = false }
         releaseFactory.signal()
         do {
             try await startTask.value

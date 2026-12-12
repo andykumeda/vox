@@ -13,8 +13,7 @@ public final class MeetingTranscriptionSession {
     /// The session assigns local/remote source labels and timeline offsets.
     public typealias DeepgramTranscribe = (URL) async throws -> [TranscriptSegment]
     /// Optional post-completion summarizer. Returns the summary markdown
-    /// or throws. Tests inject a mock; production injects the live OpenAI
-    /// chat-completions client.
+    /// or throws. The live client uses the selected summary provider.
     public typealias Summarize = ([TranscriptSegment]) async throws -> String
 
     public static let shared: MeetingTranscriptionSession = {

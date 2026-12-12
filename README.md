@@ -2,7 +2,7 @@
 
 Push-to-talk voice dictation for macOS (Apple Silicon). Hold **Fn**, speak, release — Vox transcribes via OpenAI or OpenRouter and pastes at the cursor in whichever app has focus. Also includes a meeting-transcription mode (system audio + your mic in parallel), a personal dictionary, and an opt-in LLM cleanup pass.
 
-For end-user instructions, read [Quick Help](Resources/help.md). For current deployment status, verified behavior, and outstanding manual checks, read [HANDOFF.md](HANDOFF.md) before changing the project. The [codebase audit ledger](docs/codebase-audit.md) records this review and unresolved findings.
+For end-user instructions, read [Quick Help](Resources/help.md). For current deployment status, verified behavior, and outstanding manual checks, read [HANDOFF.md](HANDOFF.md) before changing the project. See the [maintenance review](docs/maintenance-0.7.98.md) for current cleanup and usability checks and the [September audit](docs/codebase-audit.md) for earlier findings.
 
 Default transcription model is `gpt-4o-transcribe` for better dictation accuracy. The model presets and custom service fields are configurable in Settings.
 
@@ -22,7 +22,7 @@ dictionary, and post-processing core. The host app owns microphone capture;
 the keyboard requests a handoff and receives completed text through an App Group. Opening the host may require a
 manual app switch. The exact Notes initiation, recording, and one-time insertion
 flow remains an unverified physical-device gate. This is a focused personal /
-TestFlight MVP with a bring-your-own OpenAI key. See
+TestFlight MVP with a bring-your-own OpenAI or OpenRouter key. See
 [Mobile/README.md](Mobile/README.md) for signing, installation, and physical
 iPhone validation steps.
 
@@ -171,10 +171,10 @@ Settings → Hotkeys lets you rebind:
 |---|---|---|---|
 | Record dictation | `Fn` | press-and-hold | hold to record, release to transcribe + paste |
 | Mode toggle | `⌃⌥M` | tap | switch directly between Always prose and Always command (skips `.auto`) |
-| Meeting panel | `⌃⌥⇧M` | tap | toggles the floating Meeting Record/Stop panel |
+| Meeting panel | `⇧⌘M` | tap | toggles the floating Meeting Record/Stop panel |
 | Paste last transcription | *(disabled)* | tap | re-pastes the most recent dictation. Pick a combo to enable. |
 
-Press-and-hold can be flipped to **tap-toggle** for the record hotkey.
+Choose **Press-and-hold** or **Tap-to-toggle** for recording. Settings flags matching enabled shortcuts. Disabled shortcuts retain their key combinations.
 
 Hold **Option while pressing the record hotkey** to bypass Smart Cleanup and spoken editing triggers for that recording. Normal mode formatting, dictionary substitutions, and suffix keys still apply.
 
@@ -195,16 +195,16 @@ The original speech-to-text result is retained separately in dictation history.
 Click the menu-bar Vox icon → **Settings**. While Settings is selected, the Vox window raises above normal app windows so it does not get hidden behind a larger window:
 
 - **Dictation provider** — OpenAI (default) or OpenRouter. OpenRouter uses `openai/gpt-4o-transcribe`; switching back restores your direct OpenAI model preference. Create a key at [OpenRouter API Keys](https://openrouter.ai/keys), then save it in **OpenRouter API key**. It is stored separately in Keychain (`com.andykumeda.vox` / `openrouter-api-key`). Smart Cleanup and meeting summaries follow the dictation provider by default, with independent explicit overrides. The OpenAI meeting transcription backend still uses the OpenAI key.
-- **Save API keys** — one button saves all entered OpenAI, OpenRouter, and Deepgram keys. Blank fields preserve saved keys; use each key’s Clear button to remove it. Other settings save automatically.
+- **Save API keys** — one button saves all entered OpenAI, OpenRouter, and Deepgram keys. Blank fields preserve saved keys. **Clear…** asks before removing a provider key. Advanced configuration changes require **Save service configuration**. Restart Vox after changing `meetingChunkDuration`.
 - **OpenAI API key** — stored in the macOS Keychain (`com.andykumeda.vox` / `openai-api-key`). Click **Always Allow** on the keychain prompt the first time.
 - **Model** — `gpt-4o-transcribe` (default), `gpt-4o-mini-transcribe`, or `whisper-1`. Vox estimates audio cost with bundled rates of $0.006/min, $0.003/min, and $0.006/min respectively; these estimates can be overridden in API/service configuration and are not live billing quotes. Check [OpenAI pricing](https://openai.com/api/pricing/) for current charges.
-- **Usage (lifetime)** — calls, audio minutes, words, USD estimate. Refresh + Reset buttons. Estimate = `audioMinutes × model.usdPerMinute`; OpenRouter uses the full-model estimate, while actual token-based charges are shown in OpenRouter Activity. This estimate excludes cleanup, meeting summaries, and any separately billed output tokens.
+- **Usage (lifetime)** — calls, audio minutes, words, USD estimate. **Reset totals…** asks for confirmation and leaves history intact. Estimate = `audioMinutes × model.usdPerMinute`; OpenRouter uses the full-model estimate, while actual token-based charges are shown in OpenRouter Activity. This estimate excludes cleanup, meeting summaries, and any separately billed output tokens.
 - **Mode override** — `Auto (detect by app)` / `Always prose` / `Always command`. Prose uses symbols for exact prices (`five dollars` → `$5`) while preserving approximate ranges in conventional words (`a few hundred dollars`, not `a few $100`).
 - **Smart cleanup** — opt-in LLM cleanup using the configured provider and model adjusts punctuation and capitalization in prose while preserving every dictated word. Prose formatting joins an STT-inserted `. And …` as `, and …` and removes a leading `And` before a full sentence; cleanup rejects any new sentence-initial “And” or semicolon. If the model adds, removes, or repeats wording, Vox discards that cleanup and uses the pre-cleanup transcription, preventing lost words and preventing questions or requests from becoming assistant answers. An explicit `scratch that, …` after an unfinished phrase replaces only that phrase back to the nearest clause boundary—even when the speech pause is transcribed as a comma, dash, or ellipsis—while the established sentence context remains. Personalization → **Custom Instructions** can use the inline `cleanup-profile.md` fallback or a linked Markdown file that is read fresh and sent to the configured cleanup provider with each eligible dictation. Bypassed by verbatim modifier or "verbatim"/"literal" prefix word.
 - **Meeting mode** — enable the meeting panel and Screen Recording capture. Includes a consent acknowledgement (you must inform participants before recording).
 - **Recordings storage** — dictation audio stays temporary. Audio for complete saved transcripts is temporary by default; opt in to retain it for 7, 30 (default), or 90 days. Incomplete meeting audio is protected. Changes apply to existing recordings. See the meeting retention policy below.
-- **Microphone** — choose **System Default** or pin Vox to a specific input device. A pinned device is selected by its persistent Core Audio UID and kept as macOS's default input while Vox runs, including across output changes and device reconnects. Vox also binds it before every dictation; if it is disconnected, Vox temporarily uses the built-in microphone and shows a notice in the menu and tooltip. Settings updates automatically and shows the active built-in microphone as “automatic” in the Input picker while the preferred microphone is unplugged. Vox remembers the preferred microphone for automatic return when it reconnects. The preferred selection is preserved and restored when it reconnects. If a USB microphone returns with a changed port-dependent UID, Vox recognizes a single available input with the same manufacturer, model, and audio interface. Multiple matching inputs require choosing the intended microphone again. If no built-in microphone is available, recording fails safely. If another app leaves that microphone's writable macOS input level below 70%, Vox restores it to 75% before recording. Devices without a software volume control are left untouched.
-- **Dictation history** — encrypted raw STT and final delivered text, with a **Raw vs final** disclosure when the texts differ and retention choices (forever / 1y / 90d / 30d). Expiration is checked on save, launch, activation, wake, calendar day changes, and when changing the retention setting. Prose transcription asks the STT provider for literal, non-interpretive speech; punctuation and formatting are handled afterward.
+- **Microphone** — choose **System Default** or pin Vox to a specific input device. A pinned device is selected by its persistent Core Audio UID and kept as macOS's default input while Vox runs, including across output changes and device reconnects. Vox also binds it before every dictation; if it is disconnected, Vox temporarily uses the built-in microphone and shows a notice in the menu and tooltip. Settings updates automatically and shows the active built-in microphone as “automatic” in the Input picker while the preferred microphone is unplugged. Vox restores the preferred microphone when it reconnects. If a USB microphone returns with a changed port-dependent UID, Vox recognizes a single available input with the same manufacturer, model, and audio interface. Multiple matching inputs require choosing the intended microphone again. If no built-in microphone is available, recording fails safely. If another app leaves that microphone's writable macOS input level below 70%, Vox restores it to 75% before recording. Devices without a software volume control are left untouched.
+- **Dictation history** — encrypted raw STT and final delivered text, with a **Raw vs final** disclosure when the texts differ and retention choices (forever / 1y / 90d / 30d). Expiration is checked on save, launch, activation, wake, calendar day changes, and when changing the retention setting. Shortening retention may remove older entries immediately. **Clear dictations…** asks for confirmation and preserves unreadable files, meeting transcripts and usage totals. Prose transcription asks the STT provider for literal, non-interpretive speech; punctuation and formatting are handled afterward.
 - **Writing-voice skill export** — Personalization → Custom Instructions exports an import-ready `SKILL.md` for Codex, Claude, or another instruction-aware app. It infers style from attributable raw dictation transcripts before cleanup, while using final text only for raw-vs-final cleanup patterns. It does not embed transcript bodies or treat remote meeting participants as the user's voice. Users who already have a writing-voice skill can simply link it instead. About 100 prose dictations gives a rough first pass; roughly 500 dictations or 10,000–15,000 words across varied contexts is the recommended target for a relatively accurate guide.
 - **Paste behavior** → **Keep transcription on clipboard after paste** — on by default. When on, transcribed text remains on your clipboard so you can paste again if focus moved away. When off, prior clipboard text is restored ~1.5s after paste; restore is skipped if anything else writes to the clipboard in the meantime. Remote insertion paths skip restoring the prior clipboard because remote clipboard synchronization can lag behind the local paste event.
 - **Sounds** — choose the macOS alert used for start recording, stop recording, and errors, or None to silence a cue. Preview each sound from Settings. Vox prepares the start cue silently after launch, then plays it before the microphone opens to reduce startup delay while keeping the cue audible; Bluetooth output can still take time to wake.
@@ -242,7 +242,7 @@ A replacement that ends with one of these words fires that key after pasting:
 Enable **Meeting Transcription (Beta) → Enable Meeting Mode** in Settings and acknowledge participant consent before recording. Vox transcribes meetings by capturing **system audio** (Zoom/Meet/etc, via ScreenCaptureKit) and your **local mic** in parallel.
 
 - Drag the meeting panel by its title bar. Vox remembers its position across reopening and restarts and keeps it on an available display.
-- Press the meeting hotkey (default `⌃⌥⇧M`) to toggle the floating panel. Pick **Meeting** from the menu bar or select the **Meeting** section in the Vox window to open the Meeting view and bring the floating panel forward.
+- Press the meeting hotkey (default `⇧⌘M`) to toggle the floating panel. Pick **Meeting** from the menu bar or select the **Meeting** section in the Vox window to open the Meeting view and bring the floating panel forward.
 - Click the green **Record** disc to start. Click the red **Stop** square to end.
 - Close or minimize the panel with the macOS window buttons while recording continues. Reopen it with the meeting hotkey or **Meeting** menu to see the timer or stop.
 - On Stop, Vox transcribes via the configured provider:
@@ -255,9 +255,9 @@ Enable **Meeting Transcription (Beta) → Enable Meeting Mode** in Settings and 
 - Audio for a complete saved transcript is temporary by default. Settings → **Recordings storage** → **Retain encrypted meeting recordings** keeps its original streams locally for **7 / 30 / 90 days**, with **30 days** selected initially. Failed, cancelled, empty or potentially incomplete meetings keep available audio encrypted until the transcript is complete or the meeting is deleted, regardless of this setting. Raw provider segments, displayed segments and summaries remain in encrypted transcript files.
 - Recording expiry counts from meeting end (start time for older records without an end). Policy changes apply to existing audio; turning retention off purges eligible audio at the next check. Checks run at launch, activation, wake, day changes, after processing and during storage refresh. Active recordings/processing are protected; deleting a meeting also deletes its audio.
 - Retained source audio uses authenticated block encryption with the existing Keychain history key. Capture/upload files are temporarily unencrypted. Encryption/deletion failures preserve files for retry and appear as meeting warnings and Settings storage errors. If metadata is corrupt or Keychain is unavailable, audio is preserved until access is restored. Previously purged audio cannot be recovered. Playback and audio export remain unavailable.
-- Select a saved meeting to use **Copy Transcript** for clipboard-ready plain text, or **Export…** to save plain or timestamped text.
-- The transcript browser exposes a raw-provider comparison when filtering or cleanup changed the delivered meeting transcript. Re-transcription from retained audio is intentionally unavailable.
-- Meeting silence handling does not guarantee that silent streams are skipped before upload. The optional Phone/FaceTime loopback track is currently consumed only by the Deepgram path; the OpenAI path uses the mic and system tracks.
+- Stop opens the matching meeting. Click a recent meeting on Home to reopen it. **Copy Transcript** and **Export…** are available once there is text, including partial results. Export supports plain or timestamped text.
+- The transcript browser exposes a raw-provider comparison when filtering or cleanup changed the delivered meeting transcript. Manual retranscription is unavailable. Eligible meetings retry automatically as described above.
+- Meeting silence handling does not guarantee that silent streams are skipped before upload. When available, the Phone/FaceTime loopback track is processed as a separate stream by the selected meeting provider.
 
 Permissions: **Screen Recording** (system audio + window-title polling for auto-detect), **Microphone** (local stream).
 
@@ -277,7 +277,7 @@ Recording is **never** auto-started — the user still clicks Record on the pane
 
 ### Meeting summary (opt-out)
 
-Settings → Meeting Transcription (Beta) → **Generate meeting summary after transcription** (default ON). After Vox finishes transcribing, segments are sent to the configured summary provider and model with a structured prompt; the markdown summary (Summary / Key decisions / Action items) is stored on the transcript and rendered in a disclosure section at the top of the transcript browser. Summary requests are billed separately by the selected provider and are excluded from Vox's dictation usage estimate. The configured transcript character limit bounds submitted text (60,000 by default). If the selected provider's API key is missing or the call fails, the summary is skipped and the transcript remains available.
+Settings → Meeting Transcription (Beta) → **Generate a summary after transcription** (default ON). After Vox finishes transcribing, segments are sent to the configured summary provider and model with a structured prompt; the markdown summary (Summary / Key decisions / Action items) is stored on the transcript and rendered in a disclosure section at the top of the transcript browser. The prompt treats microphone speech as an audio source that may include several people. Summary requests are billed separately by the selected provider and are excluded from Vox's dictation usage estimate. The configured transcript character limit bounds submitted text (60,000 by default). If the selected provider's API key is missing or the call fails, the summary is skipped and the transcript remains available.
 
 ## Menu bar icon
 
@@ -285,10 +285,11 @@ Settings → Meeting Transcription (Beta) → **Generate meeting summary after t
 |---|---|---|
 | Idle (prose) | chrome-V on squircle | cyan/teal |
 | Idle (command/terminal) | chrome-V on squircle | amber/gold |
+| Starting | V with orange dot badge and Starting… | — |
 | Recording | V with red dot badge | — |
 | Transcribing | V with orange dot badge, pulsing | — |
 | Meeting recording | filled record circle | red, pulsing |
-| Meeting transcribing | waveform circle | orange, pulsing |
+| Meeting processing | waveform circle | orange |
 | Error | exclamationmark.triangle | template |
 
 The orange macOS recording indicator dot also appears whenever Vox holds the mic — that's a system privacy feature.
@@ -340,6 +341,7 @@ scripts/                 Setup, signing/build/install, icon and DMG generation, 
 Sources/AudioTapShim/    Objective-C exception boundary for audio tap installation
 Sources/VoxCore/
   Audio/                 Portable WAV metrics
+  Configuration/         Service defaults, overrides and validation
   Dictation/             Shared iOS transcription/post-processing pipeline
   Dictionary/            Entries, defaults, matching, persistence
   History/, Meeting/     Portable transcript data and raw/final comparisons
@@ -353,7 +355,7 @@ Sources/vox/
   Audio/                 Core Audio input selection and AVAudioEngine WAV recording
   Context/, Hotkey/      Foreground-app mode detection and configurable global hotkeys
   Meeting/               System/mic/process capture, silence trimming, detection, summaries
-  STT/                   Deepgram and OpenAI meeting transcription/chunking
+  STT/                   Deepgram, OpenAI and OpenRouter meeting transcription and recovery
   Text/                  TextInjector and target-specific paste paths
   Util/                  macOS preferences, history, temporary audio, usage, sounds, writing style
   VoxCoreExports.swift   Compatibility import for shared types

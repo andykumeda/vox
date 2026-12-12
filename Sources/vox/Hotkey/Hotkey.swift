@@ -23,11 +23,19 @@ public struct Hotkey: Codable, Equatable, Sendable {
         }
     }
 
-    /// Conflict semantics: same (key, modifiers), regardless of trigger or enabled.
-    /// Disabled bindings never conflict.
+    /// Enabled shortcuts with the same key and modifiers collide across trigger modes.
     public static func conflict(_ a: Hotkey, _ b: Hotkey) -> Bool {
         guard a.enabled, b.enabled else { return false }
         return a.key == b.key && a.modifiers == b.modifiers
+    }
+
+    static func conflictMessage(for bindings: [(String, Hotkey)]) -> String? {
+        for (index, (name, key)) in bindings.enumerated() {
+            if let other = bindings.prefix(index).first(where: { conflict($0.1, key) }) {
+                return "“\(other.0)” and “\(name)” share a shortcut. Change or disable one."
+            }
+        }
+        return nil
     }
 }
 

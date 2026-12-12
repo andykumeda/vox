@@ -29,6 +29,23 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertEqual(message, "Saved: OpenAI, Deepgram. Couldn’t save: OpenRouter. Try again.")
     }
 
+    func testRecordingHintUsesTheCurrentTriggerAndIgnoresDisabledShortcuts() {
+        XCTAssertEqual(Hotkey.defaultRecord.recordingHint(ignored: false), "Hold Fn to record, then release to transcribe.")
+        let key = Hotkey.defaultMeeting
+        XCTAssertEqual(key.recordingHint(ignored: false), "Tap ⇧⌘M to record, then tap again to transcribe.")
+        XCTAssertTrue(key.recordingHint(ignored: true).contains("ignored"))
+        XCTAssertTrue(Hotkey.defaultPasteLast.recordingHint(ignored: false).contains("Enable"))
+    }
+
+    func testShortcutWarningIdentifiesBothActionsAndClearsWhenDisabled() {
+        var other = Hotkey.defaultMeeting
+        other.triggerMode = .pressHold
+        let warning = Hotkey.conflictMessage(for: [("Record", other), ("Mode", .defaultModeToggle), ("Meeting", .defaultMeeting)])
+        XCTAssertEqual(warning, "“Record” and “Meeting” share a shortcut. Change or disable one.")
+        other.enabled = false
+        XCTAssertNil(Hotkey.conflictMessage(for: [("Record", other), ("Meeting", .defaultMeeting)]))
+    }
+
     func testOnlyExplicitUserRoutesMayOpenSettings() {
         XCTAssertTrue(MainWindowController.allowsSettingsNavigation(from: .statusMenu))
         XCTAssertTrue(MainWindowController.allowsSettingsNavigation(from: .sidebar))

@@ -55,15 +55,103 @@ enum APIKeySettingsSaver {
     }
 }
 
+struct APIKeyField: View {
+    let provider: String
+    let link: String
+    let keychain: KeychainStore
+    @Binding var value: String
+    @Binding var message: String?
+    @State private var revealed = false
+    @State private var confirmingClear = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("\(provider) API key").font(.headline)
+                if let destination = URL(string: link) {
+                    Link("Get a key", destination: destination)
+                        .accessibilityLabel("Get a \(provider) API key")
+                }
+            }
+            HStack {
+                Group {
+                    if revealed { TextField("\(provider) API key", text: $value) }
+                    else { SecureField("\(provider) API key", text: $value) }
+                }
+                .textFieldStyle(.roundedBorder)
+                Button(revealed ? "Hide" : "Show") { revealed.toggle() }
+                    .accessibilityLabel("\(revealed ? "Hide" : "Show") \(provider) API key")
+                Button("Clear…") { confirmingClear = true }
+                    .accessibilityLabel("Clear \(provider) API key")
+            }
+        }
+        .alert("Remove the \(provider) API key?", isPresented: $confirmingClear) {
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) {
+                do {
+                    try keychain.delete()
+                    revealed = false
+                    value = ""
+                    message = "\(provider) key removed."
+                } catch {
+                    message = "Couldn’t remove the \(provider) key. Check Keychain access and try again."
+                }
+            }
+        } message: {
+            Text("Requests to \(provider) will need a new key on this Mac.")
+        }
+        .onDisappear { revealed = false }
+    }
+}
+
+struct DictationHistorySettings: View {
+    @State private var retention = AppSettings.dictationHistoryRetention
+    @State private var confirmingClear = false
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Dictation history").font(.headline)
+            HStack {
+                Picker("Keep entries for", selection: $retention) {
+                    ForEach(DictationHistoryRetention.allCases, id: \.self) { option in
+                        Text(option.displayName).tag(option)
+                    }
+                }
+                .frame(maxWidth: 270, alignment: .leading)
+                .onChange(of: retention) {
+                    AppSettings.dictationHistoryRetention = $0
+                    DictationHistoryStore.shared.pruneExpired(retention: $0)
+                    message = nil
+                }
+                Spacer()
+                Button("Clear dictations…") { confirmingClear = true }
+                    .alert("Clear all saved dictations?", isPresented: $confirmingClear) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Clear dictations", role: .destructive) {
+                            DictationHistoryStore.shared.clear { success in
+                                message = success ? "Dictation history cleared."
+                                    : "Couldn’t clear dictations. Check storage and Keychain access."
+                            }
+                        }
+                    } message: {
+                        Text("This permanently deletes both raw and final dictations on this Mac. Meeting transcripts and usage totals stay in place.")
+                    }
+            }
+            Text("A shorter retention period can delete older dictations immediately. Meetings are kept separately.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let message { Text(message).font(.callout) }
+        }
+    }
+}
+
 struct SettingsView: View {
     @State private var dictationProvider = AppSettings.dictationProvider
     @State private var openRouterKey = ""
     private let openRouterKeychain = KeychainStore(account: "openrouter-api-key")
     @State private var apiKey: String = ""
-    @State private var showKey = false
     @State private var savedMessage: String?
     @State private var deepgramKey: String = ""
-    @State private var showDeepgramKey = false
     @State private var meetingProvider: MeetingProvider = AppSettings.meetingProvider
     @State private var startSound: SystemAlertSound = AppSettings.startSound
     @State private var stopSound: SystemAlertSound = AppSettings.stopSound
@@ -81,6 +169,7 @@ struct SettingsView: View {
     @State private var meetingBackendStatus: MeetingBackendStatus = MeetingPreflight.backendStatusProvider()
     @State private var model: TranscriptionModel = AppSettings.transcriptionModel
     @State private var totals: UsageTotals = UsageTracker.totals()
+    @State private var confirmingUsageReset = false
     @State private var retainMeetingRecordings = AppSettings.retainMeetingRecordings
     @State private var meetingRecordingRetentionDays = AppSettings.meetingRecordingRetentionDays
     @State private var recordingMaintenanceMessage: String?
@@ -112,81 +201,12 @@ struct SettingsView: View {
 
             ServiceSettingsView()
 
-            Group {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("OpenRouter API key").font(.headline)
-                    SecureField("sk-or-…", text: $openRouterKey)
-                        .textFieldStyle(.roundedBorder)
-                    Link("Get an OpenRouter API key", destination: URL(string: "https://openrouter.ai/keys")!)
-                    Text("Stored separately in macOS Keychain. Used for requests routed to OpenRouter.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Button("Clear") {
-                            do {
-                                try openRouterKeychain.delete()
-                                openRouterKey = ""
-                                savedMessage = "OpenRouter key cleared."
-                            } catch {
-                                savedMessage = "Clear failed: \(error.localizedDescription)"
-                            }
-                        }
-                    }
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("OpenAI API key")
-                    .font(.headline)
-                HStack {
-                    if showKey {
-                        TextField("sk-…", text: $apiKey)
-                            .textFieldStyle(.roundedBorder)
-                    } else {
-                        SecureField("sk-…", text: $apiKey)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    Button(showKey ? "Hide" : "Show") { showKey.toggle() }
-                }
-                Text("Stored in macOS Keychain. Get a key at platform.openai.com/api-keys.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack {
-                Button("Clear") {
-                    try? keychain.delete()
-                    apiKey = ""
-                    savedMessage = "OpenAI key cleared."
-                }
-            }
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Deepgram API key")
-                    .font(.headline)
-                HStack {
-                    if showDeepgramKey {
-                        TextField("Token …", text: $deepgramKey)
-                            .textFieldStyle(.roundedBorder)
-                    } else {
-                        SecureField("Token …", text: $deepgramKey)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                    Button(showDeepgramKey ? "Hide" : "Show") { showDeepgramKey.toggle() }
-                }
-                Text("Stored in macOS Keychain. Used for diarized meeting transcription. Get a key at console.deepgram.com.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button("Clear") {
-                        try? deepgramKeychain.delete()
-                        deepgramKey = ""
-                        savedMessage = "Deepgram key cleared."
-                    }
-                }
-            }
+            APIKeyField(provider: "OpenRouter", link: "https://openrouter.ai/keys",
+                        keychain: openRouterKeychain, value: $openRouterKey, message: $savedMessage)
+            APIKeyField(provider: "OpenAI", link: "https://platform.openai.com/api-keys",
+                        keychain: keychain, value: $apiKey, message: $savedMessage)
+            APIKeyField(provider: "Deepgram", link: "https://console.deepgram.com",
+                        keychain: deepgramKeychain, value: $deepgramKey, message: $savedMessage)
 
             VStack(alignment: .leading, spacing: 6) {
                 Button("Save API keys") { saveAPIKeys() }
@@ -194,7 +214,7 @@ struct SettingsView: View {
                 if let message = savedMessage {
                     Text(message).foregroundStyle(.secondary)
                 }
-                Text("Saves all entered API keys. Blank fields leave saved keys unchanged; use Clear to remove a key. Other settings save automatically.")
+                Text("Vox saves entered keys in macOS Keychain. Blank fields keep saved keys. API and service configuration has its own Save button.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -205,7 +225,7 @@ struct SettingsView: View {
                 Text("Model")
                     .font(.headline)
                 if dictationProvider == .openai {
-                    Picker("", selection: $model) {
+                    Picker("Dictation model", selection: $model) {
                         ForEach(TranscriptionModel.allCases, id: \.self) { m in
                             Text(m.displayName).tag(m)
                         }
@@ -236,12 +256,18 @@ struct SettingsView: View {
                     .font(.system(.body, design: .monospaced))
                 HStack {
                     Button("Refresh") { totals = UsageTracker.totals() }
-                    Button("Reset") {
-                        UsageTracker.reset()
-                        totals = UsageTracker.totals()
-                    }
+                    Button("Reset totals…") { confirmingUsageReset = true }
+                        .alert("Reset lifetime usage totals?", isPresented: $confirmingUsageReset) {
+                            Button("Cancel", role: .cancel) {}
+                            Button("Reset totals", role: .destructive) {
+                                UsageTracker.reset()
+                                totals = UsageTracker.totals()
+                            }
+                        } message: {
+                            Text("This resets the counters and estimated cost on this Mac. Your history stays in place.")
+                        }
                 }
-                Text("Estimate based on audio duration × model rate. Output text tokens add a tiny extra charge.")
+                Text("The estimate uses audio duration and the configured rate. Cleanup, summaries and separately billed tokens are excluded.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -251,7 +277,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Mode")
                     .font(.headline)
-                Picker("", selection: Binding(
+                Picker("Dictation mode", selection: Binding(
                     get: { modeOverride },
                     set: { newValue in
                         modeOverride = newValue
@@ -308,7 +334,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Transcription provider")
                             .font(.subheadline)
-                        Picker("", selection: Binding(
+                        Picker("Meeting transcription provider", selection: Binding(
                             get: { meetingProvider },
                             set: { newValue in
                                 meetingProvider = newValue
@@ -353,18 +379,18 @@ struct SettingsView: View {
                             AppSettings.autoShowMeetingPanel = newValue
                         }
                     ))
-                    Text("Detects Teams, Zoom, Meet (web), Webex, Slack huddle, Discord, Skype calls by polling window titles. Pops the floating panel — does NOT auto-record. You still click Record to start.")
+                    Text("Vox checks window titles for supported calls and shows the controls. Recording starts only when you click Record.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Toggle("Generate meeting summary after transcription (the configured text model)", isOn: Binding(
+                    Toggle("Generate a summary after transcription", isOn: Binding(
                         get: { meetingSummaryEnabled },
                         set: { newValue in
                             meetingSummaryEnabled = newValue
                             AppSettings.meetingSummaryEnabled = newValue
                         }
                     ))
-                    Text("Adds ~$0.0005 per meeting. Summary appears at the top of the transcript browser. Won't run if no API key.")
+                    Text("Vox sends the transcript to your selected summary provider. The summary appears above the transcript. Provider charges may apply.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -449,33 +475,7 @@ struct SettingsView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Dictation history")
-                    .font(.headline)
-                HStack {
-                    Text("Keep entries for")
-                    Picker("", selection: Binding(
-                        get: { AppSettings.dictationHistoryRetention },
-                        set: {
-                            AppSettings.dictationHistoryRetention = $0
-                            DictationHistoryStore.shared.pruneExpired(retention: $0)
-                        }
-                    )) {
-                        ForEach(DictationHistoryRetention.allCases, id: \.self) { opt in
-                            Text(opt.displayName).tag(opt)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 160)
-                    Spacer()
-                    Button("Clear all history") {
-                        DictationHistoryStore.shared.clear()
-                    }
-                }
-                Text("Older entries are pruned when the next dictation is saved. \"Forever\" never prunes. This setting does not delete meeting transcripts.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            DictationHistorySettings()
 
             Divider()
 
@@ -591,54 +591,7 @@ struct SettingsView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Hotkeys").font(.headline)
-
-                HotkeyRecorderField(
-                    hotkey: Binding(
-                        get: { AppSettings.recordHotkey },
-                        set: { AppSettings.recordHotkey = $0 }
-                    ),
-                    label: "Record dictation",
-                    allowTriggerModePicker: true
-                )
-
-                HotkeyRecorderField(
-                    hotkey: Binding(
-                        get: { AppSettings.modeToggleHotkey },
-                        set: { AppSettings.modeToggleHotkey = $0 }
-                    ),
-                    label: "Toggle mode (prose / command)",
-                    allowTriggerModePicker: false
-                )
-
-                HotkeyRecorderField(
-                    hotkey: Binding(
-                        get: { AppSettings.meetingHotkey },
-                        set: { AppSettings.meetingHotkey = $0 }
-                    ),
-                    label: "Show / hide meeting panel",
-                    allowTriggerModePicker: false
-                )
-
-                HotkeyRecorderField(
-                    hotkey: Binding(
-                        get: { AppSettings.pasteLastHotkey },
-                        set: { AppSettings.pasteLastHotkey = $0 }
-                    ),
-                    label: "Paste last transcription (disabled by default)",
-                    allowTriggerModePicker: false
-                )
-
-                Button("Reset all to defaults") {
-                    AppSettings.recordHotkey = .defaultRecord
-                    AppSettings.modeToggleHotkey = .defaultModeToggle
-                    AppSettings.meetingHotkey = .defaultMeeting
-                    AppSettings.pasteLastHotkey = .defaultPasteLast
-                }
-                .controlSize(.small)
-            }
-
+            HotkeySettingsView()
         }
         .padding(20)
         }
@@ -765,7 +718,7 @@ struct CustomInstructionsView: View {
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            Text("Optional guidance for preserving your voice, wording, and style. A linked Markdown file is read fresh for each eligible dictation, replaces the inline fallback while linked, and is sent to your configured OpenAI cleanup provider with the transcript.")
+            Text("Optional guidance for preserving your voice, wording, and style. A linked Markdown file is read fresh for each eligible dictation, replaces the inline fallback while linked, and is sent to your selected Smart Cleanup provider with the transcript.")
                 .foregroundStyle(.secondary)
 
             Text("If you already have a writing-voice skill or style guide, link it here—there is no need to export another one from Vox.")
@@ -890,7 +843,7 @@ struct DictionaryRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Toggle("", isOn: Binding(
+            Toggle("Enable \(entry.spoken)", isOn: Binding(
                 get: { entry.enabled },
                 set: { _ in onToggle() }
             ))
@@ -907,9 +860,6 @@ struct DictionaryRow: View {
                     if entry.startsWith {
                         Text("start").font(.caption).foregroundStyle(.secondary)
                     }
-                    if entry.isBuiltIn {
-                        Text("built-in").font(.caption2).foregroundStyle(.tertiary)
-                    }
                 }
             }
             Spacer()
@@ -917,12 +867,14 @@ struct DictionaryRow: View {
                 Image(systemName: "pencil")
             }
             .buttonStyle(.plain)
-            if !entry.isBuiltIn {
-                Button(action: onDelete) {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.plain)
+            .accessibilityLabel("Edit \(entry.spoken)")
+            .help("Edit entry")
+            Button(action: onDelete) {
+                Image(systemName: "trash")
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Delete \(entry.spoken)")
+            .help("Delete entry")
         }
         .padding(.vertical, 2)
     }
@@ -975,7 +927,40 @@ struct DictionaryEditSheet: View {
     }
 }
 
-struct HotkeyRecorderField: View {
+struct HotkeySettingsView: View {
+    @State private var record = AppSettings.recordHotkey
+    @State private var mode = AppSettings.modeToggleHotkey
+    @State private var meeting = AppSettings.meetingHotkey
+    @State private var paste = AppSettings.pasteLastHotkey
+
+    var body: some View {
+        let bindings = [("Record dictation", $record), ("Toggle mode", $mode),
+                        ("Show or hide meeting panel", $meeting), ("Paste last transcription", $paste)]
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Hotkeys").font(.headline)
+            ForEach(bindings.indices, id: \.self) { index in
+                let (label, key) = bindings[index]
+                HotkeyRecorderField(hotkey: key, label: label, allowTriggerModePicker: index == 0)
+            }
+            if let warning = Hotkey.conflictMessage(for: bindings.map { ($0.0, $0.1.wrappedValue) }) {
+                Label(warning, systemImage: "exclamationmark.triangle").font(.callout)
+            }
+            Button("Reset hotkeys to defaults") {
+                record = .defaultRecord
+                mode = .defaultModeToggle
+                meeting = .defaultMeeting
+                paste = .defaultPasteLast
+            }
+            .controlSize(.small)
+        }
+        .onChange(of: record) { AppSettings.recordHotkey = $0 }
+        .onChange(of: mode) { AppSettings.modeToggleHotkey = $0 }
+        .onChange(of: meeting) { AppSettings.meetingHotkey = $0 }
+        .onChange(of: paste) { AppSettings.pasteLastHotkey = $0 }
+    }
+}
+
+private struct HotkeyRecorderField: View {
     @Binding var hotkey: Hotkey
     let label: String
     let allowTriggerModePicker: Bool
@@ -985,18 +970,21 @@ struct HotkeyRecorderField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption)
+            Text(label).font(.callout)
             HStack(spacing: 8) {
                 Button {
                     startRecording()
                 } label: {
-                    Text(isRecording ? "Press your combo…" : displayString(hotkey))
+                    Text(isRecording ? "Press your shortcut…" : hotkey.displayName)
                         .frame(minWidth: 200, alignment: .leading)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityLabel("Change \(label) shortcut")
+                .accessibilityValue(isRecording ? "Listening" : hotkey.displayName)
+                .help("Click to set a shortcut. Press Escape to cancel.")
 
                 if allowTriggerModePicker {
-                    Picker("", selection: $hotkey.triggerMode) {
+                    Picker("Recording trigger", selection: $hotkey.triggerMode) {
                         Text("Press-and-hold").tag(TriggerMode.pressHold)
                         Text("Tap-to-toggle").tag(TriggerMode.tapToggle)
                     }
@@ -1004,9 +992,11 @@ struct HotkeyRecorderField: View {
                     .frame(maxWidth: 180)
                 }
 
+                Spacer(minLength: 8)
                 Button(hotkey.enabled ? "Disable" : "Enable") {
                     hotkey.enabled.toggle()
                 }
+                .accessibilityLabel("\(hotkey.enabled ? "Disable" : "Enable") \(label)")
             }
             if let h = hint {
                 Text(h).font(.caption2).foregroundStyle(.secondary)
@@ -1041,21 +1031,24 @@ struct HotkeyRecorderField: View {
     }
 }
 
-private func displayString(_ h: Hotkey) -> String {
-    if !h.enabled { return "(disabled)" }
-    switch h.key {
-    case .fn:
-        return "Fn"
-    case .modifier(let m):
-        switch m {
-        case .command: return "⌘"
-        case .control: return "⌃"
-        case .option:  return "⌥"
-        case .shift:   return "⇧"
+extension Hotkey {
+    var displayName: String {
+        let name: String
+        switch key {
+        case .fn: name = "Fn"
+        case .modifier(let modifier): name = displayModifiers([modifier])
+        case .keycode(let code): name = displayModifiers(modifiers) + keyName(forKeycode: code)
         }
-    case .keycode(let kc):
-        let prefix = displayModifiers(h.modifiers)
-        return prefix + keyName(forKeycode: kc)
+        return enabled ? name : "\(name) (disabled)"
+    }
+
+    func recordingHint(ignored: Bool) -> String {
+        if ignored { return "The recording shortcut is ignored on this Mac." }
+        if !enabled { return "Enable Record dictation in Settings → Hotkeys to get started." }
+        switch triggerMode {
+        case .pressHold: return "Hold \(displayName) to record, then release to transcribe."
+        case .tapToggle: return "Tap \(displayName) to record, then tap again to transcribe."
+        }
     }
 }
 
