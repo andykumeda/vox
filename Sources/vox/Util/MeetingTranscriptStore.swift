@@ -3,6 +3,13 @@ import Foundation
 public struct TranscriptSession: Codable, Equatable, Sendable {
     public enum Status: String, Codable, Sendable {
         case recording, chunking, transcribing, completed, cancelled, failed
+
+        var isActive: Bool {
+            switch self {
+            case .recording, .chunking, .transcribing: return true
+            case .completed, .cancelled, .failed: return false
+            }
+        }
     }
 
     public struct SourceOffsets: Codable, Equatable, Sendable {
@@ -21,6 +28,9 @@ public struct TranscriptSession: Codable, Equatable, Sendable {
     /// Exact provider output before filtering, de-cascading, or timeline shaping.
     public var rawSegments: [TranscriptSegment]
     public var segments: [TranscriptSegment]
+    var hasTranscriptText: Bool {
+        segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
     public var backgroundMicrophoneDetected = false
     public var audioRetained: Bool
     public var failureReason: String?
@@ -313,7 +323,7 @@ public final class MeetingTranscriptStore {
     public func delete(id: UUID) throws {
         try withOperationLock {
             guard let session = loadWithoutLock(id: id) else { throw AudioRetentionError.unreadableSession }
-            guard Self.isTerminal(session.status) else { throw AudioRetentionError.activeSession }
+            guard !session.status.isActive else { throw AudioRetentionError.activeSession }
             try FileManager.default.removeItem(at: sessionDirectory(id: id))
         }
         NotificationCenter.default.post(name: .meetingTranscriptStoreDidChange, object: nil)
@@ -329,15 +339,11 @@ public final class MeetingTranscriptStore {
         }
     }
 
-    private static func isTerminal(_ status: TranscriptSession.Status) -> Bool {
-        [.completed, .cancelled, .failed].contains(status)
-    }
-
     static func hasConfirmedTranscript(_ session: TranscriptSession) -> Bool {
         session.status == .completed && session.sourceOffsets != nil &&
             session.sourceAvailability?.count == 3 && session.sourceAvailability?.contains(true) == true &&
             session.chunksTotal > 0 && session.chunksCompleted == session.chunksTotal && session.captureWarnings.isEmpty &&
-            session.failureReason == nil && session.segments.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            session.failureReason == nil && session.hasTranscriptText
     }
 
     /// Called only after every recorder and upload has stopped using the files.
@@ -345,7 +351,7 @@ public final class MeetingTranscriptStore {
         let policy = retention()
         let changed = try withOperationLock {
             guard var session = loadWithoutLock(id: id) else { throw AudioRetentionError.unreadableSession }
-            guard Self.isTerminal(session.status) else { return false }
+            guard !session.status.isActive else { return false }
             let protectIncomplete = !Self.hasConfirmedTranscript(session) || session.backgroundMicrophoneDetected
             let retain = protectIncomplete || (policy.enabled && policy.expiry(for: session) > now)
             let directory = sessionDirectory(id: id)
@@ -417,7 +423,7 @@ public final class MeetingTranscriptStore {
                 }
                 continue
             }
-            guard Self.isTerminal(session.status), hasAudioArtifacts(in: directory) || session.audioRetained else { continue }
+            guard !session.status.isActive, hasAudioArtifacts(in: directory) || session.audioRetained else { continue }
             if !finalizeAudio(for: id, now: now) { failures += 1 }
         }
         return failures

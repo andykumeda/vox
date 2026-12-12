@@ -105,28 +105,13 @@ public final class MeetingTranscriptionSession {
     private var session: TranscriptSession?
     private var unsavedSession: TranscriptSession?
 
-    public var activeSessionID: UUID? {
-        withSessionLock { session?.id }
-    }
+    /// A single consistent value for the HUD, without reading encrypted files on each tick.
+    var sessionSnapshot: TranscriptSession? { withSessionLock { session } }
 
-    public var statusSnapshot: TranscriptSession.Status? {
-        withSessionLock { session?.status }
-    }
-
-    public var failureReasonSnapshot: String? {
-        withSessionLock { session?.failureReason }
-    }
-
-    public var isRecording: Bool {
-        statusSnapshot == .recording
-    }
-
-    public var isActive: Bool {
-        switch statusSnapshot {
-        case .recording, .chunking, .transcribing: return true
-        default: return false
-        }
-    }
+    public var activeSessionID: UUID? { sessionSnapshot?.id }
+    public var statusSnapshot: TranscriptSession.Status? { sessionSnapshot?.status }
+    public var isRecording: Bool { statusSnapshot == .recording }
+    public var isActive: Bool { statusSnapshot?.isActive == true }
 
     public init(
         store: MeetingTranscriptStore,
@@ -249,14 +234,7 @@ public final class MeetingTranscriptionSession {
             segments: [], audioRetained: true
         )
         try withSessionLock {
-            if let existing = session {
-                switch existing.status {
-                case .recording, .chunking, .transcribing:
-                    throw SessionError.alreadyActive
-                case .completed, .cancelled, .failed:
-                    break
-                }
-            }
+            if session?.status.isActive == true { throw SessionError.alreadyActive }
             activeProvider = selected
             activeClients = clientFactory?(selected, key) ?? (selected == .openrouter ? openrouterTranscribe : transcribe, deepgramTranscribe)
             session = initial

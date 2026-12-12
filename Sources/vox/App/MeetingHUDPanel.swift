@@ -16,8 +16,8 @@ public final class MeetingHUDPanel: NSObject, NSWindowDelegate {
     private static let positionKey = "meetingHUDPosition"
 
     init(currentRecordingID: @escaping () -> UUID? = {
-        let session = MeetingTranscriptionSession.shared
-        return session.isRecording ? session.activeSessionID : nil
+        let session = MeetingTranscriptionSession.shared.sessionSnapshot
+        return session?.status == .recording ? session?.id : nil
     }) {
         self.currentRecordingID = currentRecordingID
         super.init()
@@ -70,6 +70,7 @@ public final class MeetingHUDPanel: NSObject, NSWindowDelegate {
             },
             onStop: {
                 Task { @MainActor in
+                    guard let id = MeetingTranscriptionSession.shared.activeSessionID else { return }
                     do {
                         try await MeetingTranscriptionSession.shared.stop()
                     } catch {
@@ -77,7 +78,7 @@ public final class MeetingHUDPanel: NSObject, NSWindowDelegate {
                     }
                     // Auto-open the transcript browser so the user can read
                     // the just-finished meeting without an extra step.
-                    MeetingTranscriptsWindow.shared.show()
+                    MeetingTranscriptsWindow.shared.show(selecting: id)
                 }
             }
         )
@@ -175,12 +176,9 @@ struct MeetingHUDView: View {
 
     @ViewBuilder
     private func content(now: Date) -> some View {
-        let isRecording = MeetingTranscriptionSession.shared.isRecording
-        let isActive    = MeetingTranscriptionSession.shared.isActive
-        let startedAt: Date? = {
-            guard let id = MeetingTranscriptionSession.shared.activeSessionID else { return nil }
-            return MeetingTranscriptionSession.shared.store.load(id: id)?.startedAt
-        }()
+        let session = MeetingTranscriptionSession.shared.sessionSnapshot
+        let isRecording = session?.status == .recording
+        let isActive = session?.status.isActive == true
 
         HStack(spacing: 12) {
             Button(action: onStart) {
@@ -191,7 +189,7 @@ struct MeetingHUDView: View {
             .buttonStyle(.plain)
             .disabled(isActive)
             .accessibilityLabel("Start recording")
-            .help(isActive ? "Already recording" : "Start recording")
+            .help(isActive ? "A meeting is recording or processing" : "Start recording")
 
             Button(action: onStop) {
                 RoundedRectangle(cornerRadius: 4)
@@ -206,10 +204,12 @@ struct MeetingHUDView: View {
             Spacer(minLength: 4)
 
             VStack(alignment: .trailing, spacing: 0) {
-                Text(statusLabel(isActive: isActive))
+                Text(statusLabel(session))
+                    .lineLimit(1)
+                    .help(session?.failureReason ?? statusLabel(session))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
-                Text(elapsed(now: now, start: startedAt, isActive: isActive))
+                Text(session?.elapsed(at: now) ?? "--:--")
                     .font(.system(size: 22, weight: .medium, design: .monospaced))
                     .foregroundStyle(.primary)
             }
@@ -219,40 +219,15 @@ struct MeetingHUDView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func statusLabel(isActive: Bool) -> String {
-        switch MeetingTranscriptionSession.shared.statusSnapshot {
-        case .recording:    return "Recording"
-        case .chunking:     return "Chunking…"
-        case .transcribing:
-            if let id = MeetingTranscriptionSession.shared.activeSessionID,
-               let s = MeetingTranscriptionSession.shared.store.load(id: id) {
-                return "Transcribing \(s.chunksCompleted)/\(s.chunksTotal)"
-            }
-            return "Transcribing…"
-        case .completed:    return "Last meeting saved"
-        case .cancelled:    return "Last meeting cancelled"
-        case .failed:       return MeetingTranscriptionSession.shared.failureReasonSnapshot ?? "Last meeting failed"
-        case .none:         return "Ready to record"
+    private func statusLabel(_ session: TranscriptSession?) -> String {
+        guard let session else { return "Ready to record" }
+        switch session.status {
+        case .recording: return "Recording"
+        case .chunking: return "Preparing audio…"
+        case .transcribing: return session.transcriptionProgress
+        case .completed: return "Last meeting saved"
+        case .cancelled: return "Last meeting cancelled"
+        case .failed: return session.failureReason ?? "Last meeting failed"
         }
-    }
-
-    private func elapsed(now: Date, start: Date?, isActive: Bool) -> String {
-        // Count up live only while still recording. Once stop() sets
-        // endedAt (status flips to .chunking), freeze the timer — the user
-        // wants the final recorded duration, not chunk+transcribe time.
-        let session: TranscriptSession? = {
-            guard let id = MeetingTranscriptionSession.shared.activeSessionID else { return nil }
-            return MeetingTranscriptionSession.shared.store.load(id: id)
-        }()
-        let referenceStart = start ?? session?.startedAt
-        let referenceEnd: Date? = session?.endedAt ?? (isActive ? now : nil)
-        guard let s = referenceStart, let e = referenceEnd else { return "--:--" }
-        let secs = max(0, Int(e.timeIntervalSince(s)))
-        let m = secs / 60, ss = secs % 60
-        if secs >= 3600 {
-            let h = secs / 3600, mm = (secs % 3600) / 60
-            return String(format: "%d:%02d:%02d", h, mm, ss)
-        }
-        return String(format: "%02d:%02d", m, ss)
     }
 }

@@ -26,7 +26,7 @@ final class MeetingPersistenceRecoveryTests: XCTestCase {
         try await session.stop()
         await session.waitForCompletion()
         XCTAssertEqual(session.statusSnapshot, .failed)
-        XCTAssertTrue(session.failureReasonSnapshot?.contains("could not be saved") ?? false)
+        XCTAssertTrue(session.sessionSnapshot?.failureReason?.contains("could not be saved") ?? false)
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.audioFile(id: id).path))
         XCTAssertNotEqual(store.load(id: id)?.status, .completed)
         XCTAssertTrue(reported)

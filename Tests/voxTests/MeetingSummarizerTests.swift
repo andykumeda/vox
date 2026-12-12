@@ -9,13 +9,13 @@ final class MeetingSummarizerTests: XCTestCase {
 
     // MARK: - formatTranscript
 
-    func testFormatTranscriptTagsLocalAndRemote() {
-        let segs = [
-            segment("Hi everyone.", source: .local, start: 0),
-            segment("Hi Andy.", source: .remote, start: 1),
+    func testSummaryLabelsMicrophoneAsSourceEvenWithSpeakerIDs() {
+        let segments = [
+            TranscriptSegment(startTime: 0, endTime: 1, text: "Hello.", source: .local, speakerID: 0),
+            TranscriptSegment(startTime: 1, endTime: 2, text: "Hi.", source: .remote, speakerID: 3),
+            segment("Welcome.", start: 2),
         ]
-        let out = MeetingSummarizer.formatTranscript(segs)
-        XCTAssertEqual(out, "Local: Hi everyone.\nRemote: Hi Andy.")
+        XCTAssertEqual(MeetingSummarizer.formatTranscript(segments), "Microphone: Hello.\nSpeaker 3: Hi.\nOther: Welcome.")
     }
 
     // MARK: - summarize
@@ -36,8 +36,10 @@ final class MeetingSummarizerTests: XCTestCase {
             XCTAssertEqual(body["model"] as? String, "gpt-4o-mini")
             let messages = body["messages"] as? [[String: Any]] ?? []
             let userContent = messages.last?["content"] as? String ?? ""
-            XCTAssertTrue(userContent.contains("Local: Let's plan the launch."))
-            XCTAssertTrue(userContent.contains("Remote: Friday works for me."))
+            let prompt = try XCTUnwrap(messages.first?["content"] as? String)
+            XCTAssertTrue(prompt.contains("Never assume that microphone speech belongs to the person recording"))
+            XCTAssertTrue(userContent.contains("Microphone: Let's plan the launch."))
+            XCTAssertTrue(userContent.contains("Other: Friday works for me."))
 
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil

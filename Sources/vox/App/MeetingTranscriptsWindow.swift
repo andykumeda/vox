@@ -2,63 +2,21 @@ import AppKit
 import Combine
 import SwiftUI
 
-enum MeetingTranscriptFormat {
-    case plain
-    case timestamped
-}
-
-enum MeetingTranscriptFormatter {
-    static func label(_ segment: TranscriptSegment) -> String {
-        if segment.source == .local { return "Microphone" }
-        if let id = segment.speakerID { return "Speaker \(id)" }
-        return "Other"
-    }
-
-    static func render(_ session: TranscriptSession, format: MeetingTranscriptFormat) -> String {
-        switch format {
-        case .plain:
-            var output = ""
-            var currentLabel: String?
-            for segment in session.segments {
-                let segmentLabel = label(segment)
-                if segmentLabel != currentLabel {
-                    if !output.isEmpty { output += "\n\n" }
-                    output += "\(segmentLabel): \(segment.text)"
-                    currentLabel = segmentLabel
-                } else {
-                    output += " " + segment.text
-                }
-            }
-            return output
-        case .timestamped:
-            return session.segments.map { segment in
-                "[\(formatTime(segment.startTime))] \(label(segment)): \(segment.text)"
-            }.joined(separator: "\n")
-        }
-    }
-
-    private static func formatTime(_ time: Double) -> String {
-        let total = Int(time)
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        let seconds = total % 60
-        if hours > 0 { return String(format: "%d:%02d:%02d", hours, minutes, seconds) }
-        return String(format: "%02d:%02d", minutes, seconds)
-    }
-}
-
 @MainActor
 public final class MeetingTranscriptsWindow {
     public static let shared = MeetingTranscriptsWindow()
 
     private var window: NSWindow?
+    private lazy var model = MeetingTranscriptsModel()
 
-    public func show() {
-        if let window = window {
+    func show(selecting id: UUID) {
+        if let window {
+            model.reload(selecting: id)
             bringToFront(window)
             return
         }
-        let view = MeetingTranscriptsView()
+        if model.sessions.contains(where: { $0.id == id }) { model.selection = id }
+        let view = MeetingTranscriptsView(model: model)
         let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
         win.title = "Meeting Transcripts"
@@ -80,13 +38,14 @@ public final class MeetingTranscriptsWindow {
 }
 
 @MainActor
-private final class MeetingTranscriptsModel: ObservableObject {
+final class MeetingTranscriptsModel: ObservableObject {
     @Published var sessions: [TranscriptSession] = []
     @Published var selection: UUID?
-    private let store = MeetingTranscriptStore()
+    private let store: MeetingTranscriptStore
     private var observer: NSObjectProtocol?
 
-    init() {
+    init(store: MeetingTranscriptStore = MeetingTranscriptStore()) {
+        self.store = store
         reload()
         observer = NotificationCenter.default.addObserver(
             forName: .meetingTranscriptStoreDidChange, object: nil, queue: .main
@@ -99,9 +58,13 @@ private final class MeetingTranscriptsModel: ObservableObject {
         if let o = observer { NotificationCenter.default.removeObserver(o) }
     }
 
-    func reload() {
+    func reload(selecting id: UUID? = nil) {
         sessions = store.list()
-        if selection == nil { selection = sessions.first?.id }
+        if let id, sessions.contains(where: { $0.id == id }) {
+            selection = id
+        } else if selected() == nil {
+            selection = sessions.first?.id
+        }
     }
 
     func selected() -> TranscriptSession? {
@@ -114,18 +77,23 @@ private final class MeetingTranscriptsModel: ObservableObject {
         alert.messageText = "Delete this transcript?"
         alert.informativeText = "This permanently removes the saved transcript, summary and any retained recordings."
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Delete")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
         do {
             try store.delete(id: id)
+            reload()
         } catch {
-            dlog("MeetingTranscriptsModel delete failed: \(error)")
+            showError("Couldn’t delete the meeting", error.localizedDescription)
         }
-        // Synchronously refresh so SwiftUI sees a single consistent state update:
-        // sessions list without the deleted item, selection moved to the new first.
-        sessions = store.list()
-        selection = sessions.first?.id
+    }
+
+    private func showError(_ title: String, _ message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.alertStyle = .warning
+        alert.runModal()
     }
 
     func cancelActive(_ id: UUID) {
@@ -134,36 +102,37 @@ private final class MeetingTranscriptsModel: ObservableObject {
         }
     }
 
-    func export(_ session: TranscriptSession, format: ExportFormat) {
+    func export(_ session: TranscriptSession, format: MeetingTranscriptFormat) {
+        guard session.hasTranscriptText else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(session.title).txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let body = MeetingTranscriptFormatter.render(session, format: format.transcriptFormat)
-        try? body.data(using: .utf8)?.write(to: url, options: .atomic)
+        let body = MeetingTranscriptFormatter.render(session, format: format)
+        do {
+            try body.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            showError("Couldn’t export the transcript", error.localizedDescription)
+        }
     }
 
-    func copy(_ session: TranscriptSession) {
+    func copy(_ session: TranscriptSession, to pasteboard: NSPasteboard = .general) {
+        guard session.hasTranscriptText else { return }
         let body = MeetingTranscriptFormatter.render(session, format: .plain)
-        let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(body, forType: .string)
-    }
-
-    enum ExportFormat {
-        case plain, timestamped
-
-        var transcriptFormat: MeetingTranscriptFormat {
-            switch self {
-            case .plain: return .plain
-            case .timestamped: return .timestamped
-            }
+        if !pasteboard.setString(body, forType: .string) {
+            showError("Couldn’t copy the transcript", "Try again or use Export to save a text file.")
         }
     }
 }
 
+@MainActor
 struct MeetingTranscriptsView: View {
-    @StateObject private var model = MeetingTranscriptsModel()
+    @StateObject private var model: MeetingTranscriptsModel
+
+    init(model: MeetingTranscriptsModel? = nil) {
+        _model = StateObject(wrappedValue: model ?? MeetingTranscriptsModel())
+    }
 
     var body: some View {
         HSplitView {
@@ -186,21 +155,17 @@ struct MeetingTranscriptsView: View {
     private var detail: some View {
         if let s = model.selected() {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text(s.title).font(.headline)
-                    Spacer()
-                    Button {
-                        model.copy(s)
-                    } label: {
-                        Label("Copy Transcript", systemImage: "doc.on.doc")
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(s.title).font(.headline).fixedSize()
+                        Spacer()
+                        actions(for: s)
                     }
-                    .help("Copy the plain-text transcript to the clipboard")
-                    Menu("Export…") {
-                        Button("Plain Text") { model.export(s, format: .plain) }
-                        Button("Timestamped Text") { model.export(s, format: .timestamped) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(s.title).font(.headline).lineLimit(2).help(s.title)
+                        actions(for: s)
                     }
-                    Button("Delete") { model.delete(s.id) }
-                        .disabled([.recording, .chunking, .transcribing].contains(s.status))
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }.padding()
                 Divider()
                 if s.backgroundMicrophoneDetected {
@@ -268,14 +233,15 @@ struct MeetingTranscriptsView: View {
                     LazyVStack(alignment: .leading, spacing: 6) {
                         ForEach(Array(s.segments.enumerated()), id: \.offset) { _, seg in
                             HStack(alignment: .top) {
-                                Text(formatTime(seg.startTime))
+                                Text(MeetingTranscriptFormatter.formatTime(seg.startTime))
                                     .font(.system(.caption, design: .monospaced))
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 56, alignment: .leading)
-                                Text(MeetingTranscriptFormatter.label(seg))
-                                    .font(.system(.caption, design: .monospaced).bold())
-                                    .foregroundStyle(speakerColor(seg))
-                                    .frame(width: 76, alignment: .leading)
+                                    .frame(width: 60, alignment: .leading)
+                                HStack(spacing: 5) {
+                                    Circle().fill(speakerColor(seg)).frame(width: 7, height: 7)
+                                    Text(MeetingTranscriptFormatter.label(seg)).font(.caption.bold())
+                                }
+                                .frame(width: 86, alignment: .leading)
                                 Text(seg.text).textSelection(.enabled)
                             }.padding(.horizontal)
                         }
@@ -305,15 +271,29 @@ struct MeetingTranscriptsView: View {
         }
     }
 
+    private func actions(for session: TranscriptSession) -> some View {
+        let hasText = session.hasTranscriptText
+        return HStack {
+            Button { model.copy(session) } label: {
+                Label("Copy Transcript", systemImage: "doc.on.doc")
+            }
+            .disabled(!hasText)
+            .help(hasText ? "Copy the plain-text transcript" : "No transcript text to copy yet")
+            Menu("Export…") {
+                Button("Plain Text") { model.export(session, format: .plain) }
+                Button("Timestamped Text") { model.export(session, format: .timestamped) }
+            }
+            .disabled(!hasText)
+            Button("Delete…") { model.delete(session.id) }
+                .disabled(session.status.isActive)
+        }
+        .fixedSize()
+    }
+
     private func meetingComparison(_ session: TranscriptSession) -> String {
         let raw = session.rawSegments.map(\.text).joined(separator: " ")
         let final = session.segments.map(\.text).joined(separator: " ")
         return TranscriptComparison.diff(raw: raw, final: final)
-    }
-
-    private func formatTime(_ t: Double) -> String {
-        let total = Int(t)
-        return String(format: "%02d:%02d", total / 60, total % 60)
     }
 
     private func speakerColor(_ seg: TranscriptSegment) -> Color {
@@ -334,7 +314,9 @@ private struct SidebarRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(session.title).font(.body)
             HStack(spacing: 6) {
-                Text(durationText).foregroundStyle(.secondary).font(.caption)
+                if let end = session.endedAt {
+                    Text(session.elapsed(at: end)).foregroundStyle(.secondary).font(.caption)
+                }
                 statusBadge
                 if !session.captureWarnings.isEmpty {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -346,16 +328,11 @@ private struct SidebarRow: View {
                     Button(action: onCancel) {
                         Image(systemName: "xmark.circle")
                     }.buttonStyle(.borderless)
+                    .accessibilityLabel("Cancel transcription")
+                    .help("Cancel transcription")
                 }
             }
         }.padding(.vertical, 2)
-    }
-
-    private var durationText: String {
-        guard let end = session.endedAt else { return "Recording…" }
-        let secs = Int(end.timeIntervalSince(session.startedAt))
-        let m = secs / 60, s = secs % 60
-        return m > 0 ? "\(m)m \(s)s" : "\(s)s"
     }
 
     @ViewBuilder
@@ -366,7 +343,7 @@ private struct SidebarRow: View {
         case .chunking:
             Text("Chunking…").foregroundStyle(.orange).font(.caption)
         case .transcribing:
-            Text("Transcribing \(session.chunksCompleted)/\(session.chunksTotal)")
+            Text(session.transcriptionProgress)
                 .foregroundStyle(.orange).font(.caption)
         case .completed:
             Text("Done").foregroundStyle(.green).font(.caption)
