@@ -2,9 +2,11 @@
 
 ## Dictation reliability — 0.7.97 / 121 (2026-12-12)
 
-- The signed Mac release is installed on AKsMini. Startup confirmed microphone
-  permission, hotkey initialization and Accessibility trust. The installed
-  executable matches the mounted DMG. See [release verification](docs/mobile-pr10-review.md).
+- The signed Mac release is installed on AKsMini and the MacBook. Both
+  executables match the mounted DMG. Both reported microphone permission,
+  hotkey initialization and Accessibility trust. The MacBook used the public
+  DMG directly. Sparkle installation and physical Fn dictation remain
+  unverified. See [release verification](docs/mobile-pr10-review.md).
 - GitHub-hosted dictation and release checks use the default Xcode toolchain
   on macos-latest. PR checks run history, cancellation, pipeline and dictation
   regressions. Release Gate is still manual/tag only. Neither publishes.
