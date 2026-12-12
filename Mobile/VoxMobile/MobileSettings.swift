@@ -35,7 +35,7 @@ final class MobileSettings: ObservableObject {
     ]
 
     private let defaults: UserDefaults
-    private static let keychainService = "com.andykumeda.vox.ios"
+    private nonisolated static let keychainService = "com.andykumeda.vox.ios"
 
     @Published var smartCleanupEnabled: Bool {
         didSet { defaults.set(smartCleanupEnabled, forKey: Key.smartCleanup) }

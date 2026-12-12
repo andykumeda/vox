@@ -166,8 +166,16 @@ public struct MobileDictationExchangeStore: Sendable {
         return result
     }
 
-    public func reset(now: Date = Date()) throws {
+    /// A confirmation shown for an older request cannot discard its replacement.
+    public func reset(matching requestID: UUID?, now: Date = Date()) throws {
         try coordinateUpdate {
+            do {
+                guard try load().requestID == requestID else {
+                    throw MobileDictationExchangeError.requestMismatch
+                }
+            } catch is DecodingError where requestID == nil {
+                // Allow an explicit reset of corrupt JSON while it is still unreadable.
+            }
             try save(MobileDictationExchange(updatedAt: now))
         }
     }

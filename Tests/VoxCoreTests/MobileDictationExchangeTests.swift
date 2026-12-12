@@ -67,8 +67,28 @@ final class MobileDictationExchangeTests: XCTestCase {
         try store.beginRequest(requestID: replacement)
         XCTAssertEqual(try store.load().action(for: id), .cancel)
         XCTAssertEqual(try store.load().action(for: replacement), .wait)
-        try store.reset()
+        XCTAssertThrowsError(try store.reset(matching: id))
+        XCTAssertThrowsError(try store.reset(matching: nil))
+        XCTAssertEqual(try store.load().requestID, replacement)
+        try store.reset(matching: replacement)
         XCTAssertEqual(try store.load().action(for: replacement), .cancel)
+    }
+
+    func testResetOfUnreadableExchangeCannotEraseARecoveredResult() throws {
+        let id = UUID()
+        try store.beginRequest(requestID: id)
+        for phase in [MobileDictationPhase.recording, .stopRequested, .transcribing] {
+            try store.transition(requestID: id, to: phase)
+        }
+        try store.transition(requestID: id, to: .ready, resultText: "Ready")
+        let saved = try Data(contentsOf: store.fileURL)
+        try Data("invalid".utf8).write(to: store.fileURL)
+        XCTAssertThrowsError(try store.reset(matching: id))
+        try store.reset(matching: nil)
+        XCTAssertEqual(try store.load().phase, .idle)
+        try saved.write(to: store.fileURL)
+        XCTAssertThrowsError(try store.reset(matching: nil))
+        XCTAssertEqual(try store.consumeReadyResult(requestID: id), "Ready")
     }
 
     func testActiveRequestCannotBeReplaced() throws {

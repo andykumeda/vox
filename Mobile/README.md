@@ -46,6 +46,12 @@ not run the iPhone app or keyboard.
 4. The host transcribes in the background. The visible keyboard consumes only
    the matching ready request and inserts its text once.
 
+Start from the keyboard in the field where text should appear. Setup shows
+progress and offers Stop and transcribe or Cancel during recording. If a
+handoff gets stuck, Reset dictation asks for confirmation before discarding
+pending text. It preserves saved history and newer requests. Without Full
+Access or readable shared state the keyboard still types and disables its mic.
+
 The host uses the configured dictation model and prose mode. Its Smart Cleanup toggle is
 on by default; custom dictionary entries and encrypted raw/final history are
 managed in the host app. No macOS credentials or preferences are synced.

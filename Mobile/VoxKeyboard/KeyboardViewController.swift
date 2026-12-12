@@ -11,21 +11,19 @@ final class KeyboardViewController: UIInputViewController {
     private var activeRequestID: UUID?
     private var exchangeStore: MobileDictationExchangeStore?
     private let defaults = UserDefaults(suiteName: MobileAppGroup.identifier)
-    private let activeRequestKey = "keyboard.activeRequestID"
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGray5
         exchangeStore = try? MobileAppGroup.exchangeStore()
-        if let persisted = defaults?.string(forKey: activeRequestKey) {
-            activeRequestID = UUID(uuidString: persisted)
-        }
         buildKeyboard()
         refreshState()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if exchangeStore == nil { exchangeStore = try? MobileAppGroup.exchangeStore() }
+        refreshState()
         startPolling()
     }
 
@@ -69,6 +67,8 @@ final class KeyboardViewController: UIInputViewController {
 
         let shift = makeSystemButton(title: "⇧", action: #selector(shiftTapped))
         let delete = makeSystemButton(title: "⌫", action: #selector(deleteTapped))
+        shift.accessibilityLabel = "Shift"
+        delete.accessibilityLabel = "Delete"
         let thirdLetters = makeLetterRow("zxcvbnm")
         let thirdRow = UIStackView(arrangedSubviews: [shift, thirdLetters, delete])
         thirdRow.axis = .horizontal
@@ -79,6 +79,7 @@ final class KeyboardViewController: UIInputViewController {
         rows.addArrangedSubview(thirdRow)
 
         let globe = makeSystemButton(title: "🌐", action: #selector(globeTapped))
+        globe.accessibilityLabel = "Next keyboard"
         let comma = makeInsertButton(title: ",", text: ",")
         let space = makeInsertButton(title: "space", text: " ")
         let period = makeInsertButton(title: ".", text: ".")
@@ -134,8 +135,9 @@ final class KeyboardViewController: UIInputViewController {
     private func makeInsertButton(title: String, text: String) -> UIButton {
         let button = UIButton(type: .system)
         button.configuration = keyConfiguration(title: title)
-        button.accessibilityHint = text
-        button.addTarget(self, action: #selector(insertButtonTapped(_:)), for: .touchUpInside)
+        button.addAction(UIAction { [weak self] _ in
+            self?.textDocumentProxy.insertText(text)
+        }, for: .touchUpInside)
         return button
     }
 
@@ -156,11 +158,6 @@ final class KeyboardViewController: UIInputViewController {
             isShifted = false
             updateLetterCase()
         }
-    }
-
-    @objc private func insertButtonTapped(_ sender: UIButton) {
-        guard let text = sender.accessibilityHint else { return }
-        textDocumentProxy.insertText(text)
     }
 
     @objc private func shiftTapped() {
@@ -206,15 +203,7 @@ final class KeyboardViewController: UIInputViewController {
             setActiveRequestID(requestID)
             refreshState()
             guard let url = URL(string: "vox://dictate?id=\(requestID.uuidString)") else { return }
-            extensionContext?.open(url) { [weak self] opened in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    if !opened {
-                        self.statusLabel.text = "Open Vox to start recording."
-                    }
-                    self.refreshState()
-                }
-            }
+            extensionContext?.open(url)
         } catch {
             statusLabel.text = "Could not start dictation: \(error.localizedDescription)"
         }
@@ -254,19 +243,22 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refreshState() {
-        guard let exchangeStore,
-              let exchange = try? exchangeStore.load()
-        else {
-            statusLabel.text = "Vox keyboard ready"
+        guard hasFullAccess, let exchangeStore, let exchange = try? exchangeStore.load() else {
+            statusLabel.text = hasFullAccess
+                ? "Dictation unavailable. Open Vox to check its status."
+                : "Typing works. Enable Allow Full Access for dictation."
+            setMicrophone(symbol: "mic.slash", label: "Dictation unavailable", enabled: false)
+            cancelButton.isHidden = true
             return
         }
 
         if activeRequestID == nil,
-           let persisted = defaults?.string(forKey: activeRequestKey) {
-            activeRequestID = UUID(uuidString: persisted)
+           let persisted = defaults?.string(forKey: MobileAppGroup.activeRequestKey),
+           let id = UUID(uuidString: persisted), id == exchange.requestID {
+            activeRequestID = id
         }
 
-        let isCurrent = exchange.requestID == activeRequestID
+        let isCurrent = activeRequestID != nil && exchange.requestID == activeRequestID
         cancelButton.isHidden = !isCurrent || ![.requestingHandoff, .recording, .stopRequested, .transcribing].contains(exchange.phase)
 
         if isCurrent,
@@ -294,11 +286,11 @@ final class KeyboardViewController: UIInputViewController {
 
         switch exchange.phase {
         case .requestingHandoff:
-            statusLabel.text = "Opening Vox… swipe back after recording starts"
+            statusLabel.text = "Open Vox if needed. Return here when recording starts."
             setMicrophone(symbol: "hourglass", label: "Waiting for Vox", enabled: false)
         case .recording:
-            statusLabel.text = "Recording — tap Stop when finished"
-            setMicrophone(symbol: "stop.fill", label: "Stop dictation", enabled: true)
+            statusLabel.text = isCurrent ? "Recording — tap Stop when finished" : "Recording in Vox. Open Vox to stop."
+            setMicrophone(symbol: "stop.fill", label: "Stop dictation", enabled: isCurrent)
         case .stopRequested:
             statusLabel.text = "Stopping…"
             setMicrophone(symbol: "hourglass", label: "Stopping", enabled: false)
@@ -306,8 +298,8 @@ final class KeyboardViewController: UIInputViewController {
             statusLabel.text = "Transcribing…"
             setMicrophone(symbol: "waveform", label: "Transcribing", enabled: false)
         case .ready:
-            statusLabel.text = "Transcription ready"
-            setMicrophone(symbol: "mic.fill", label: "Start dictation", enabled: true)
+            statusLabel.text = isCurrent ? "Transcription ready" : "Pending dictation. Open Vox to review or reset."
+            setMicrophone(symbol: "text.bubble", label: "Pending dictation", enabled: false)
         case .failed:
             statusLabel.text = exchange.errorMessage ?? "Dictation failed. Tap the mic to retry."
             setMicrophone(symbol: "arrow.clockwise", label: "Retry dictation", enabled: true)
@@ -321,7 +313,7 @@ final class KeyboardViewController: UIInputViewController {
             setMicrophone(symbol: "mic.fill", label: "Start dictation", enabled: true)
             if isCurrent { setActiveRequestID(nil) }
         case .idle:
-            statusLabel.text = hasFullAccess ? "Vox keyboard ready" : "Typing works. Enable Full Access for dictation."
+            statusLabel.text = "Vox keyboard ready"
             setMicrophone(symbol: "mic.fill", label: "Start dictation", enabled: true)
         }
     }
@@ -335,9 +327,9 @@ final class KeyboardViewController: UIInputViewController {
     private func setActiveRequestID(_ requestID: UUID?) {
         activeRequestID = requestID
         if let requestID {
-            defaults?.set(requestID.uuidString, forKey: activeRequestKey)
+            defaults?.set(requestID.uuidString, forKey: MobileAppGroup.activeRequestKey)
         } else {
-            defaults?.removeObject(forKey: activeRequestKey)
+            defaults?.removeObject(forKey: MobileAppGroup.activeRequestKey)
         }
     }
 }

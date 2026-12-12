@@ -3,6 +3,7 @@ import VoxCore
 
 enum MobileAppGroup {
     static let identifier = "group.com.andykumeda.vox"
+    static let activeRequestKey = "keyboard.activeRequestID"
     static let exchangeFilename = "dictation-exchange.json"
 
     static func containerURL(fileManager: FileManager = .default) throws -> URL {

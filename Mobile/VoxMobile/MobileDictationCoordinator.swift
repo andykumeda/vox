@@ -10,6 +10,7 @@ final class MobileDictationCoordinator: ObservableObject {
     @Published private(set) var phase: MobileDictationPhase = .idle
     @Published private(set) var statusMessage = "Ready"
     @Published private(set) var activeRequestID: UUID?
+    private(set) var pendingRequestID: UUID?
 
     let settings: MobileSettings
     let history: MobileHistoryStore
@@ -54,20 +55,6 @@ final class MobileDictationCoordinator: ObservableObject {
         Task { try? await startRecording(requestID: requestID) }
     }
 
-    func startTestDictation() {
-        guard let exchangeStore else {
-            statusMessage = "The shared keyboard container is unavailable."
-            return
-        }
-        do {
-            let exchange = try exchangeStore.beginRequest()
-            guard let requestID = exchange.requestID else { return }
-            Task { try? await startRecording(requestID: requestID) }
-        } catch {
-            statusMessage = error.localizedDescription
-        }
-    }
-
     func toggleIntent() async throws -> String {
         guard let exchangeStore else { throw MobileAppGroupError.containerUnavailable }
         if let requestID = activeRequestID, intentActivity != nil, recorder.isRecording {
@@ -79,7 +66,7 @@ final class MobileDictationCoordinator: ObservableObject {
         let requestID = UUID()
         try exchangeStore.beginRequest(requestID: requestID)
         UserDefaults(suiteName: MobileAppGroup.identifier)?
-            .set(requestID.uuidString, forKey: "keyboard.activeRequestID")
+            .set(requestID.uuidString, forKey: MobileAppGroup.activeRequestKey)
         try await startRecording(requestID: requestID, fromIntent: true)
         return "Vox is recording."
     }
@@ -112,11 +99,10 @@ final class MobileDictationCoordinator: ObservableObject {
         activeRequestID = nil
     }
 
-    func resetExchangeState() {
-        abandonRequest()
-        guard let exchangeStore else { return }
+    func resetExchangeState(matching requestID: UUID?) {
+        guard let exchangeStore, activeRequestID == nil else { return }
         do {
-            try exchangeStore.reset()
+            try exchangeStore.reset(matching: requestID)
             refreshExchangeState()
         } catch {
             statusMessage = "Could not reset dictation state."
@@ -322,7 +308,10 @@ final class MobileDictationCoordinator: ObservableObject {
     }
 
     private func refreshExchangeState() {
-        guard let exchangeStore else { return }
+        guard let exchangeStore else {
+            statusMessage = MobileAppGroupError.containerUnavailable.localizedDescription
+            return
+        }
         let exchange: MobileDictationExchange
         do {
             if let interruptedRequestID {
@@ -336,6 +325,7 @@ final class MobileDictationCoordinator: ObservableObject {
                 interruptedRequestID = activeRequestID
                 abandonRequest()
             }
+            pendingRequestID = nil
             phase = .failed
             statusMessage = "Keyboard state is unavailable. Retrying…"
             return
@@ -349,6 +339,7 @@ final class MobileDictationCoordinator: ObservableObject {
             case .wait: break
             }
         }
+        pendingRequestID = exchange.requestID
         phase = exchange.phase
         switch exchange.phase {
         case .idle: statusMessage = "Ready"

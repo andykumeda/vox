@@ -38,6 +38,8 @@ struct MobileRootView: View {
 
 private struct SetupView: View {
     @ObservedObject var coordinator: MobileDictationCoordinator
+    @State private var confirmingReset = false
+    @State private var resetRequestID: UUID?
 
     var body: some View {
         List {
@@ -45,7 +47,8 @@ private struct SetupView: View {
                 Label("Open Settings → General → Keyboard → Keyboards", systemImage: "1.circle")
                 Label("Add Vox Keyboard", systemImage: "2.circle")
                 Label("Enable Allow Full Access", systemImage: "3.circle")
-                Label("Select your provider and enter its API key in Settings", systemImage: "4.circle")
+                Label("Choose a provider and save its API key in Vox Settings", systemImage: "4.circle")
+                Label("In a text field, switch to Vox Keyboard and tap the microphone. Open Vox if prompted, then return to the field to stop and insert.", systemImage: "5.circle")
             } header: {
                 Text("Get started")
             } footer: {
@@ -60,7 +63,7 @@ private struct SetupView: View {
                     Text(coordinator.statusMessage)
                 }
                 if coordinator.phase == .recording && coordinator.activeRequestID != nil {
-                    Button("Stop recording", role: .destructive) {
+                    Button("Stop and transcribe") {
                         coordinator.stopRecording()
                     }
                     Button("Cancel", role: .cancel) {
@@ -68,15 +71,23 @@ private struct SetupView: View {
                     }
                 } else if coordinator.activeRequestID != nil {
                     Button("Cancel", role: .cancel) { coordinator.cancel() }
-                } else {
-                    Button("Test dictation in Vox") { coordinator.startTestDictation() }
-                    Button("Reset dictation state", role: .destructive) {
-                        coordinator.resetExchangeState()
+                } else if ![.idle, .cancelled, .consumed].contains(coordinator.phase) {
+                    Button("Reset dictation…", role: .destructive) {
+                        resetRequestID = coordinator.pendingRequestID
+                        confirmingReset = true
                     }
                 }
             }
         }
         .navigationTitle("Vox for iPhone")
+        .alert("Reset this dictation?", isPresented: $confirmingReset) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset", role: .destructive) {
+                coordinator.resetExchangeState(matching: resetRequestID)
+            }
+        } message: {
+            Text("This discards any text still waiting for the keyboard. Saved history stays on this iPhone.")
+        }
     }
 
     private var statusColor: Color {
