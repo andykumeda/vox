@@ -1,5 +1,35 @@
 # Vox Handoff
 
+## AI chat replaces command mode — 0.8.0 / 124 (2026-12-12)
+
+- Settings → Mode and the mode-toggle hotkey offer **AI chat** in place of
+  Always command. Dictation opens in a floating chat window as an editable
+  draft. Return sends the conversation to the provider and model configured for
+  AI chat. The code is in `Sources/vox/Chat/`. Auto still formats dictation in
+  terminals as commands.
+- A saved Always command setting becomes Auto, or Always prose where the older
+  force-prose setting is on. It never turns chat on, because chat sends text to
+  a model.
+- Chat sends `max_completion_tokens` and no temperature. Newer OpenAI models
+  reject `max_tokens` and custom temperatures.
+- Chat uses an ephemeral URL session and its window opts out of macOS state
+  restoration, so conversations stay off the disk. **Known issue, older than
+  0.8.0:** Smart Cleanup, summaries and meeting transcription use the shared URL
+  session. Its cache can keep the latest response unencrypted in
+  `~/Library/Caches/com.andykumeda.vox`.
+- Verified: 664 Swift tests in debug and release builds, seven dictation
+  fixtures and an unsigned build of both iPhone targets. A local streaming
+  server covered partial replies, Stop and a refused connection. OpenRouter's
+  HTTP 401 for an invalid key was reported correctly. The signed build runs on
+  AKsMini with the previous designated requirement, microphone permission,
+  hotkey startup and Accessibility trust.
+- Not verified: a physical Fn dictation into the chat window, a reply using a
+  saved API key, and a Sparkle upgrade. The MacBook was last verified on build
+  121.
+- DMG length 3,035,669 bytes, SHA-256
+  `3acbfb483d958c1f4c83bd248668d254a89bae2120b2e04285123d7a65b0a68f`.
+  See the [release](https://github.com/andykumeda/vox/releases/tag/v0.8.0).
+
 ## Documentation link contrast — 0.7.99 / 123 (2026-12-12)
 
 - The [Vox documentation page](https://andykumeda.github.io/vox/) uses a

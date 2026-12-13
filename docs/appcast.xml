@@ -6,6 +6,17 @@
         <description>Updates for Vox — push-to-talk dictation for macOS.</description>
         <language>en</language>
         <item>
+            <title>Vox 0.8.0</title>
+            <pubDate>Sun, 13 Dec 2026 03:40:42 GMT</pubDate>
+            <sparkle:version>124</sparkle:version>
+            <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul><li>Talk to an AI model. AI chat replaces Always command in Settings → Mode: dictate a message, edit it in a small chat window, then press Return to send it. The mode shortcut (⌃⌥M) turns AI chat on and takes you back to your previous mode.</li><li>Choose the AI chat provider under Settings → Text providers. It follows your dictation provider unless you change it.</li><li>If Always command was selected, Vox uses Auto or Always prose instead. Auto still formats dictation in terminals as commands.</li><li>Copy, paste, undo and select-all shortcuts work in Vox windows.</li></ul>]]></description>
+            <enclosure url="https://github.com/andykumeda/vox/releases/download/v0.8.0/Vox.dmg"
+                sparkle:edSignature="53IusoM/QUxxSw/MvdTuKqOjenD47h4DZOwI/InVuT/Kg0NKTP6zhErPI7fEpMcICeMhYitfQoRn17lJGjOVBQ==" length="3035669"
+                type="application/octet-stream" />
+        </item>
+        <item>
             <title>Vox 0.7.99</title>
             <pubDate>Sat, 12 Dec 2026 22:31:56 GMT</pubDate>
             <sparkle:version>123</sparkle:version>
