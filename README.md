@@ -1,6 +1,6 @@
 # Vox
 
-Push-to-talk voice dictation for macOS (Apple Silicon). Hold **Fn**, speak, release — Vox transcribes via OpenAI or OpenRouter and pastes at the cursor in whichever app has focus. Also includes a meeting-transcription mode (system audio + your mic in parallel), a personal dictionary, and an opt-in LLM cleanup pass.
+Push-to-talk voice dictation for macOS (Apple Silicon). Hold **Fn**, speak, release — Vox transcribes via OpenAI or OpenRouter and pastes at the cursor in whichever app has focus. Also includes an AI chat window you can talk to, a meeting-transcription mode (system audio + your mic in parallel), a personal dictionary, and an opt-in LLM cleanup pass.
 
 For end-user instructions, read [Quick Help](Resources/help.md). For current deployment status, verified behavior, and outstanding manual checks, read [HANDOFF.md](HANDOFF.md) before changing the project. See the [maintenance review](docs/maintenance-0.7.98.md) for current cleanup and usability checks and the [September audit](docs/codebase-audit.md) for earlier findings.
 
@@ -8,11 +8,11 @@ Default transcription model is `gpt-4o-transcribe` for better dictation accuracy
 
 ## Service configuration
 
-Settings provides API/service configuration for provider endpoints, models, request budgets, service options, and estimated audio prices. Smart Cleanup and meeting summaries default to **Follow dictation provider**; either can be explicitly set to OpenAI or OpenRouter independently. Selecting OpenRouter for dictation therefore routes these text requests through OpenRouter unless you deliberately override them. Missing credentials or failed requests never trigger a hidden switch to another provider.
+Settings provides API/service configuration for provider endpoints, models, request budgets, service options, and estimated audio prices. Smart Cleanup, meeting summaries and AI chat default to **Follow dictation provider**; each can be explicitly set to OpenAI or OpenRouter independently. Selecting OpenRouter for dictation therefore routes these text requests through OpenRouter unless you deliberately override them. Missing credentials or failed requests never trigger a hidden switch to another provider.
 
 Configuration precedence is **environment override → saved Settings value → bundled default**. Defaults live in `Sources/VoxCore/Configuration/service-defaults.json`. Each camelCase configuration key has an environment override named `VOX_` plus the key converted to uppercase snake case (for example, `cleanupTimeout` becomes `VOX_CLEANUP_TIMEOUT`). Environment variables must be present in the Vox process environment; exporting one in a terminal does not change an already running LaunchAgent. API keys remain in Keychain.
 
-Meeting speech transcription remains an explicit choice between Deepgram, OpenAI Whisper, and OpenRouter because the clients require their respective diarization and timestamp response formats. Choosing OpenRouter for dictation does not switch meeting audio transcription. Price fields are estimates rather than provider billing records; cleanup and summary charges are excluded from dictation totals. See [the service configuration ledger](docs/service-configuration-status.md) for verification and deployment status.
+Meeting speech transcription remains an explicit choice between Deepgram, OpenAI Whisper, and OpenRouter because the clients require their respective diarization and timestamp response formats. Choosing OpenRouter for dictation does not switch meeting audio transcription. Price fields are estimates rather than provider billing records; cleanup, summary and AI chat charges are excluded from dictation totals. See [the service configuration ledger](docs/service-configuration-status.md) for verification and deployment status.
 
 ## iPhone MVP
 
@@ -42,7 +42,17 @@ Vox runs in one of two text-shaping modes:
 - **Prose** — capitalizes sentence starts, ensures a space after `.`, `!`, `?`, detects questions, and synthesizes a Space keystroke for inter-sentence separation. Spelled-out quantities become digits in quantitative contexts (`five dollars` → `$5`, `three hours` → `3 hours`, `one terabyte` → `1 TB`, `option one` → `option 1`), small-number ranges (`around four or five` → `around 4 or 5`), and bare times at a clause end (`meet at four` → `meet at 4`); letter-spelled numbers such as `F-I-F-T-Y feet` are also normalized (`50 feet`). Standalone quantities of at least five digits receive comma grouping (`300000` → `300,000`). Ordinary small counts stay words (`three apples`). Spoken digit sequences stay separate (`testing one two three` → `Testing 1 2 3.`), while compound quantities such as `twenty three` still become `23`. Empty toggles are rejected before transcription when no sustained speech activity is detected; scattered clicks cannot accumulate into a speech run. Number phrases too large to convert safely stay as words, and sentence capitalization supports Unicode letters whose uppercase form expands to multiple characters.
 - **Command** — no auto-capitalize, no trailing period, aggressive number-to-digit conversion, spoken-punctuation expansion (`dash`, `dot`, `pipe`), NATO phonetic letters after dashes, and trailing-keyword key-event synthesis (`tab`, `return`, `escape`, `control X`).
 
-Mode is auto-selected by the frontmost app: terminals (`Terminal.app`, `iTerm2`, `Warp`, `Ghostty`, `Alacritty`, `kitty`, `WezTerm`, `Hyper`, `Wave`, `Tabby`) → command; everything else → prose. Override via Settings → Mode (`auto` / `always prose` / `always command`) or the **mode-toggle hotkey** (default `⌃⌥M`).
+Mode is auto-selected by the frontmost app: terminals (`Terminal.app`, `iTerm2`, `Warp`, `Ghostty`, `Alacritty`, `kitty`, `WezTerm`, `Hyper`, `Wave`, `Tabby`) → command; everything else → prose. Settings → Mode can instead use **Always prose** or **AI chat**. The **mode-toggle hotkey** (default `⌃⌥M`) turns AI chat on; pressing it again returns to the mode you were using.
+
+### AI chat
+
+In **AI chat** mode, dictation opens in a small chat window instead of being pasted. Edit the text if you like, then press **Return** to send it. The reply streams into the window, and you can continue by speaking or typing.
+
+- **Return** sends, **Shift-Return** adds a line and **Escape** closes the window. While a reply arrives, the send button stops it and keeps the text received so far. After a failed request, **Try Again** sends the same conversation again.
+- The window takes the keyboard without activating Vox, so closing it returns you to the app you were using. While it has the keyboard, dictation goes to its message field in every mode.
+- Speech is formatted as prose. With Smart Cleanup on, spoken edits such as `scratch that` still apply. The cleanup model pass is skipped, because you can edit the text before sending it.
+- The conversation stays in memory. Closing the window keeps it; **New chat** or quitting Vox clears it. Your dictated words are also saved in dictation history, labeled `chat`.
+- Each time you press Return, Vox sends the whole conversation to the provider under Settings → Text providers → **AI chat**. The bottom of the window shows the model and provider. Under **API and service configuration**, `openaiChatModel` and `openrouterChatModel` set the model (default `gpt-4o-mini` for both), `chatSystemPrompt` sets its instructions, `chatMaxTokens` limits each reply and `chatTimeout` sets the request timeout in seconds. The `temperature` setting does not apply to chat.
 
 ## Requirements
 
@@ -170,7 +180,7 @@ Settings → Hotkeys lets you rebind:
 | Hotkey | Default | Trigger | Purpose |
 |---|---|---|---|
 | Record dictation | `Fn` | press-and-hold | hold to record, release to transcribe + paste |
-| Mode toggle | `⌃⌥M` | tap | switch directly between Always prose and Always command (skips `.auto`) |
+| Mode toggle | `⌃⌥M` | tap | turn AI chat on, or return to the previous mode |
 | Meeting panel | `⇧⌘M` | tap | toggles the floating Meeting Record/Stop panel |
 | Paste last transcription | *(disabled)* | tap | re-pastes the most recent dictation. Pick a combo to enable. |
 
@@ -194,18 +204,18 @@ The original speech-to-text result is retained separately in dictation history.
 
 Click the menu-bar Vox icon → **Settings**. While Settings is selected, the Vox window raises above normal app windows so it does not get hidden behind a larger window:
 
-- **Dictation provider** — OpenAI (default) or OpenRouter. OpenRouter uses `openai/gpt-4o-transcribe`; switching back restores your direct OpenAI model preference. Create a key at [OpenRouter API Keys](https://openrouter.ai/keys), then save it in **OpenRouter API key**. It is stored separately in Keychain (`com.andykumeda.vox` / `openrouter-api-key`). Smart Cleanup and meeting summaries follow the dictation provider by default, with independent explicit overrides. The OpenAI meeting transcription backend still uses the OpenAI key.
+- **Dictation provider** — OpenAI (default) or OpenRouter. OpenRouter uses `openai/gpt-4o-transcribe`; switching back restores your direct OpenAI model preference. Create a key at [OpenRouter API Keys](https://openrouter.ai/keys), then save it in **OpenRouter API key**. It is stored separately in Keychain (`com.andykumeda.vox` / `openrouter-api-key`). Smart Cleanup, meeting summaries and AI chat follow the dictation provider by default, with independent explicit overrides. The OpenAI meeting transcription backend still uses the OpenAI key.
 - **Save API keys** — one button saves all entered OpenAI, OpenRouter, and Deepgram keys. Blank fields preserve saved keys. **Clear…** asks before removing a provider key. Advanced configuration changes require **Save service configuration**. Restart Vox after changing `meetingChunkDuration`.
 - **OpenAI API key** — stored in the macOS Keychain (`com.andykumeda.vox` / `openai-api-key`). Click **Always Allow** on the keychain prompt the first time.
 - **Model** — `gpt-4o-transcribe` (default), `gpt-4o-mini-transcribe`, or `whisper-1`. Vox estimates audio cost with bundled rates of $0.006/min, $0.003/min, and $0.006/min respectively; these estimates can be overridden in API/service configuration and are not live billing quotes. Check [OpenAI pricing](https://openai.com/api/pricing/) for current charges.
-- **Usage (lifetime)** — calls, audio minutes, words, USD estimate. **Reset totals…** asks for confirmation and leaves history intact. Estimate = `audioMinutes × model.usdPerMinute`; OpenRouter uses the full-model estimate, while actual token-based charges are shown in OpenRouter Activity. This estimate excludes cleanup, meeting summaries, and any separately billed output tokens.
-- **Mode override** — `Auto (detect by app)` / `Always prose` / `Always command`. Prose uses symbols for exact prices (`five dollars` → `$5`) while preserving approximate ranges in conventional words (`a few hundred dollars`, not `a few $100`).
+- **Usage (lifetime)** — calls, audio minutes, words, USD estimate. **Reset totals…** asks for confirmation and leaves history intact. Estimate = `audioMinutes × model.usdPerMinute`; OpenRouter uses the full-model estimate, while actual token-based charges are shown in OpenRouter Activity. This estimate excludes cleanup, AI chat, meeting summaries, and any separately billed output tokens.
+- **Mode** — `Auto (detect by app)` / `Always prose` / `AI chat`. Prose uses symbols for exact prices (`five dollars` → `$5`) while preserving approximate ranges in conventional words (`a few hundred dollars`, not `a few $100`).
 - **Smart cleanup** — opt-in LLM cleanup using the configured provider and model adjusts punctuation and capitalization in prose while preserving every dictated word. Prose formatting joins an STT-inserted `. And …` as `, and …` and removes a leading `And` before a full sentence; cleanup rejects any new sentence-initial “And” or semicolon. If the model adds, removes, or repeats wording, Vox discards that cleanup and uses the pre-cleanup transcription, preventing lost words and preventing questions or requests from becoming assistant answers. An explicit `scratch that, …` after an unfinished phrase replaces only that phrase back to the nearest clause boundary—even when the speech pause is transcribed as a comma, dash, or ellipsis—while the established sentence context remains. Personalization → **Custom Instructions** can use the inline `cleanup-profile.md` fallback or a linked Markdown file that is read fresh and sent to the configured cleanup provider with each eligible dictation. Bypassed by verbatim modifier or "verbatim"/"literal" prefix word.
 - **Meeting mode** — enable the meeting panel and Screen Recording capture. Includes a consent acknowledgement (you must inform participants before recording).
 - **Recordings storage** — dictation audio stays temporary. Audio for complete saved transcripts is temporary by default; opt in to retain it for 7, 30 (default), or 90 days. Incomplete meeting audio is protected. Changes apply to existing recordings. See the meeting retention policy below.
 - **Microphone** — choose **System Default** or pin Vox to a specific input device. A pinned device is selected by its persistent Core Audio UID and kept as macOS's default input while Vox runs, including across output changes and device reconnects. Vox also binds it before every dictation; if it is disconnected, Vox temporarily uses the built-in microphone and shows a notice in the menu and tooltip. Settings updates automatically and shows the active built-in microphone as “automatic” in the Input picker while the preferred microphone is unplugged. Vox restores the preferred microphone when it reconnects. If a USB microphone returns with a changed port-dependent UID, Vox recognizes a single available input with the same manufacturer, model, and audio interface. Multiple matching inputs require choosing the intended microphone again. If no built-in microphone is available, recording fails safely. If another app leaves that microphone's writable macOS input level below 70%, Vox restores it to 75% before recording. Devices without a software volume control are left untouched.
 - **Dictation history** — encrypted raw STT and final delivered text, with a **Raw vs final** disclosure when the texts differ and retention choices (forever / 1y / 90d / 30d). Expiration is checked on save, launch, activation, wake, calendar day changes, and when changing the retention setting. Shortening retention may remove older entries immediately. **Clear dictations…** asks for confirmation and preserves unreadable files, meeting transcripts and usage totals. Prose transcription asks the STT provider for literal, non-interpretive speech; punctuation and formatting are handled afterward.
-- **Writing-voice skill export** — Personalization → Custom Instructions exports an import-ready `SKILL.md` for Codex, Claude, or another instruction-aware app. It infers style from attributable raw dictation transcripts before cleanup, while using final text only for raw-vs-final cleanup patterns. It does not embed transcript bodies or treat remote meeting participants as the user's voice. Users who already have a writing-voice skill can simply link it instead. About 100 prose dictations gives a rough first pass; roughly 500 dictations or 10,000–15,000 words across varied contexts is the recommended target for a relatively accurate guide.
+- **Writing-voice skill export** — Personalization → Custom Instructions exports an import-ready `SKILL.md` for Codex, Claude, or another instruction-aware app. It infers style from attributable raw dictation transcripts before cleanup, while using final text only for raw-vs-final cleanup patterns. Command-mode and AI chat dictations are left out. It does not embed transcript bodies or treat remote meeting participants as the user's voice. Users who already have a writing-voice skill can simply link it instead. About 100 prose dictations gives a rough first pass; roughly 500 dictations or 10,000–15,000 words across varied contexts is the recommended target for a relatively accurate guide.
 - **Paste behavior** → **Keep transcription on clipboard after paste** — on by default. When on, transcribed text remains on your clipboard so you can paste again if focus moved away. When off, prior clipboard text is restored ~1.5s after paste; restore is skipped if anything else writes to the clipboard in the meantime. Remote insertion paths skip restoring the prior clipboard because remote clipboard synchronization can lag behind the local paste event.
 - **Sounds** — choose the macOS alert used for start recording, stop recording, and errors, or None to silence a cue. Preview each sound from Settings. Vox prepares the start cue silently after launch, then plays it before the microphone opens to reduce startup delay while keeping the cue audible; Bluetooth output can still take time to wake.
 - **Hotkeys** — rebind any of the four hotkeys (see table above).
@@ -285,6 +295,7 @@ Settings → Meeting Transcription (Beta) → **Generate a summary after transcr
 |---|---|---|
 | Idle (prose) | chrome-V on squircle | cyan/teal |
 | Idle (command/terminal) | chrome-V on squircle | amber/gold |
+| Idle (AI chat) | chrome-V on squircle | violet |
 | Starting | V with orange dot badge and Starting… | — |
 | Recording | V with red dot badge | — |
 | Transcribing | V with orange dot badge, pulsing | — |
@@ -303,7 +314,8 @@ Remote desktop apps need special paste handling. When Vox is running on the Mac 
 Dictation audio is sent to OpenAI directly, or through OpenRouter to OpenAI when OpenRouter is selected. Meeting audio is sent to the selected OpenAI
 or Deepgram provider (including OpenRouter when selected); optional summaries send meeting text to the configured summary provider. Smart
 Cleanup sends the processed dictation, dictionary guidance, and active style
-instructions to the configured cleanup provider. Both text services follow the dictation provider by default. Local history encryption does not change provider
+instructions to the configured cleanup provider. AI chat sends the conversation and `chatSystemPrompt` to the configured chat provider when you press
+Return. These text services follow the dictation provider by default. Local history encryption does not change provider
 processing or retention.
 
 Transcript history uses authenticated AES-256-GCM encryption with a per-install
@@ -353,6 +365,7 @@ Sources/VoxCore/
 Sources/vox/
   App/                   macOS menu, dashboard, settings, dictionary, Help, meeting UI, launch/update integration
   Audio/                 Core Audio input selection and AVAudioEngine WAV recording
+  Chat/                  AI chat window, in-memory conversation and streaming chat client
   Context/, Hotkey/      Foreground-app mode detection and configurable global hotkeys
   Meeting/               System/mic/process capture, silence trimming, detection, summaries
   STT/                   Deepgram, OpenAI and OpenRouter meeting transcription and recovery
@@ -461,7 +474,7 @@ Service configuration edits use **Save service configuration**. Restart Vox afte
 
 The iOS host also has dictation and cleanup provider controls, separate provider keys, and service settings. Its experimental App Intent continues to bypass Smart Cleanup. Generic iOS compilation does not verify physical-device permissions or keyboard insertion.
 
-Provider environment overrides are `VOX_DICTATION_PROVIDER`, `VOX_CLEANUP_PROVIDER`, `VOX_SUMMARY_PROVIDER`, and `VOX_MEETING_PROVIDER`. Text providers accept `followDictation`, `openai`, or `openrouter`; dictation accepts `openai` or `openrouter`. Meeting audio accepts `deepgram`, `openai`, `openrouter`, or the documented `automatic` startup selection (Deepgram when its key is configured, otherwise OpenAI). This startup policy never switches providers in response to a request failure.
+Provider environment overrides are `VOX_DICTATION_PROVIDER`, `VOX_CLEANUP_PROVIDER`, `VOX_SUMMARY_PROVIDER`, `VOX_CHAT_PROVIDER`, and `VOX_MEETING_PROVIDER`. Text providers accept `followDictation`, `openai`, or `openrouter`; dictation accepts `openai` or `openrouter`. Meeting audio accepts `deepgram`, `openai`, `openrouter`, or the documented `automatic` startup selection (Deepgram when its key is configured, otherwise OpenAI). This startup policy never switches providers in response to a request failure.
 
 ### Capture reliability and recovery
 

@@ -92,6 +92,17 @@ final class WritingStyleTests: XCTestCase {
         XCTAssertTrue(result.contains("Final dictation text is used only for raw-to-final cleanup comparisons"))
     }
 
+    func testExportExcludesCommandsAndChatQuestions() {
+        let entries = ["prose", "command", "chat"].map {
+            DictationEntry(mode: $0, durationSec: 2, wordCount: 3, text: "Sample spoken text.", rawText: "Sample spoken text.")
+        }
+
+        let result = WritingStyleExporter.markdown(dictations: entries, meetings: [])
+
+        XCTAssertTrue(result.contains("1 raw prose dictation transcripts"))
+        XCTAssertTrue(result.contains("2 command-mode and AI chat dictations were excluded"))
+    }
+
     func testExportUsesOnlyAttributableMeetingSpeech() {
         let session = TranscriptSession(
             id: UUID(),

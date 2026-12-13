@@ -63,6 +63,36 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(AppSettings.transcriptionModel, .full)
     }
 
+    func testLeavingChatReturnsToThePreviousMode() {
+        withSavedMode {
+            for mode in [ModeOverride.auto, .prose] {
+                AppSettings.modeOverride = mode
+                AppSettings.modeOverride = .chat
+                AppSettings.modeOverride = .chat
+                XCTAssertEqual(AppSettings.modeOverride, .chat)
+                XCTAssertEqual(AppSettings.modeBeforeChat, mode)
+            }
+        }
+    }
+
+    func testRemovedCommandModeDoesNotTurnOnChat() {
+        withSavedMode {
+            UserDefaults.standard.set("command", forKey: "modeOverride")
+            XCTAssertEqual(AppSettings.modeOverride, .auto)
+            AppSettings.modeOverride = .chat
+            XCTAssertEqual(AppSettings.modeBeforeChat, .auto)
+        }
+    }
+
+    private func withSavedMode(_ body: () -> Void) {
+        let defaults = UserDefaults.standard
+        let keys = ["modeOverride", "modeBeforeChat", "forceProseMode"]
+        let previous = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, previous) { defaults.set(value, forKey: key) } }
+        keys.forEach(defaults.removeObject)
+        body()
+    }
+
     func testIgnoreRecordHotkeyDefaultsOffAndPersists() {
         AppSettings.ignoreRecordHotkey = false
         XCTAssertFalse(AppSettings.ignoreRecordHotkey)

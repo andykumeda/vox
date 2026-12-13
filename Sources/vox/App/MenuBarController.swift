@@ -117,6 +117,7 @@ final class MenuBarController: NSObject {
 
     private var currentMode: TranscriptionMode = .prose
     private var currentVerbatim: Bool = false
+    private var currentSendsToChat = false
     private var activeDictationPipelines = 0
     private var pulseTimer: Timer?
     private var captureTimer: Timer?
@@ -400,10 +401,10 @@ final class MenuBarController: NSObject {
 
     private func appIconForMenuBar(
         badgeColor: NSColor? = nil,
-        commandMode: Bool = false
+        variant: String? = nil
     ) -> NSImage? {
         let base: NSImage? = {
-            if commandMode, let cmd = NSImage(named: "AppIcon-Command") { return cmd }
+            if let variant, let icon = NSImage(named: variant) { return icon }
             return NSApp.applicationIconImage ?? NSImage(named: NSImage.applicationIconName)
         }()
         guard let base else { return nil }
@@ -428,14 +429,13 @@ final class MenuBarController: NSObject {
         return result
     }
 
-    /// Returns the mode currently in effect: explicit override if set, otherwise
-    /// `ContextDetector.modeForFrontmost()`. Used to drive the menu-bar mode badge so
+    /// Returns the formatting currently in effect. Auto follows the frontmost app;
+    /// AI chat formats speech as prose. Also drives the menu-bar mode badge so
     /// terminal mode is always visually distinguishable from prose.
     private func effectiveMode() -> TranscriptionMode {
         switch AppSettings.modeOverride {
-        case .auto:    return contextDetector.modeForFrontmost()
-        case .prose:   return .prose
-        case .command: return .command
+        case .auto:         return contextDetector.modeForFrontmost()
+        case .prose, .chat: return .prose
         }
     }
 
@@ -468,17 +468,18 @@ final class MenuBarController: NSObject {
             return
         }
 
-        let cmd = (effectiveMode() == .command)
+        let isChat = AppSettings.modeOverride == .chat
+        let variant = isChat ? "AppIcon-Chat" : (effectiveMode() == .command ? "AppIcon-Command" : nil)
 
         switch state {
         case .idle:
-            button.image = appIconForMenuBar(commandMode: cmd)
+            button.image = appIconForMenuBar(variant: variant)
             button.contentTintColor = nil
         case .recording:
-            button.image = appIconForMenuBar(badgeColor: .systemRed, commandMode: cmd)
+            button.image = appIconForMenuBar(badgeColor: .systemRed, variant: variant)
             button.contentTintColor = nil
         case .starting, .transcribing:
-            button.image = appIconForMenuBar(badgeColor: .systemOrange, commandMode: cmd)
+            button.image = appIconForMenuBar(badgeColor: .systemOrange, variant: variant)
             button.contentTintColor = nil
         case .error:
             let candidates = ["exclamationmark.triangle", "exclamationmark.circle"]
@@ -500,7 +501,7 @@ final class MenuBarController: NSObject {
             ? " — using built-in microphone automatically" : ""
         button.toolTip = {
             switch state {
-            case .idle: return "Vox — idle"
+            case .idle: return isChat ? "Vox — AI chat" : "Vox — idle"
             case .starting: return "Vox — waiting for microphone audio…"
             case .recording: return "Vox — receiving microphone audio…"
             case .transcribing: return "Vox — transcribing…"
@@ -510,10 +511,7 @@ final class MenuBarController: NSObject {
     }
 
     private func handleModeToggle() {
-        // Toggle directly between prose and command based on the currently effective mode.
-        // Skipping .auto means a single press is always visible (was: auto→prose→command
-        // could swallow the first press when auto already resolved to the same mode).
-        AppSettings.modeOverride = (effectiveMode() == .command) ? .prose : .command
+        AppSettings.modeOverride = AppSettings.modeOverride == .chat ? AppSettings.modeBeforeChat : .chat
         refreshIcon()
         sound.play(.start)
     }
@@ -564,17 +562,15 @@ final class MenuBarController: NSObject {
         captureError = nil
         configureMenu()
         currentVerbatim = verbatim
-        switch AppSettings.modeOverride {
-        case .auto:    currentMode = contextDetector.modeForFrontmost()
-        case .prose:   currentMode = .prose
-        case .command: currentMode = .command
-        }
+        // While the chat window has the keyboard, dictation belongs to its message field.
+        currentSendsToChat = AppSettings.modeOverride == .chat || NSApp.keyWindow is ChatWindow
+        currentMode = currentSendsToChat ? .prose : effectiveMode()
         do {
             captureTimeout = try ServiceConfiguration.number(.captureHealthTimeout)
             try SoundPlayer.playStartCueThenOpenCapture(
                 playStart: { sound.play(.start) },
                 openCapture: {
-                    try recorder.start(mode: currentMode == .prose ? "prose" : "command")
+                    try recorder.start(mode: Self.historyMode(currentMode, sendsToChat: currentSendsToChat))
                 }
             )
             state = .starting
@@ -633,6 +629,7 @@ final class MenuBarController: NSObject {
         }
         sound.play(.stop)
         let mode = currentMode
+        let sendsToChat = currentSendsToChat
         let verbatimMode = currentVerbatim
 
         guard let url = recordingURL else {
@@ -719,12 +716,14 @@ final class MenuBarController: NSObject {
                 // Verbatim modifier (Fn+Option) bypasses smart cleanup after
                 // normal mode formatting. Setting `enabled: false`
                 // also skips trigger phrases ("scratch that", "new paragraph"),
-                // which is intentional — verbatim means literal.
+                // which is intentional — verbatim means literal. Chat keeps the
+                // spoken corrections but skips the model pass: the text is
+                // editable before it is sent, so opening quickly matters more.
                 let cleanupEnabled = AppSettings.smartCleanupEnabled && !verbatimMode
                 let cleaner = CleanupProcessor(
                     mode: mode,
                     enabled: cleanupEnabled,
-                    llmCleaner: cleanupEnabled ? self.liveLLMCleaner : nil,
+                    llmCleaner: cleanupEnabled && !sendsToChat ? self.liveLLMCleaner : nil,
                     additionalScratchThatTriggers: CleanupProfileStore.additionalScratchThatTriggers(
                         from: WritingStyleSourceStore.shared.activeInstructions(
                             fallback: CleanupProfileStore.shared.load()
@@ -751,7 +750,7 @@ final class MenuBarController: NSObject {
                 UsageTracker.record(durationSec: durationSec, wordCount: wordCount, model: model, usdPerMinute: rate)
                 if !finalText.isEmpty {
                     let recorded = DictationHistoryStore.shared.record(DictationEntry(
-                        mode: mode == .prose ? "prose" : "command",
+                        mode: Self.historyMode(mode, sendsToChat: sendsToChat),
                         durationSec: durationSec,
                         wordCount: wordCount,
                         text: finalText,
@@ -762,6 +761,14 @@ final class MenuBarController: NSObject {
                     }
                 }
                 dlog("\(textLogMetrics(label: "processed", text: processed.text)) keys=\(processed.suffixKeys) final_words=\(wordCount) cost=$\(String(format: "%.4f", cost))")
+                if sendsToChat {
+                    await MainActor.run {
+                        if !finalText.isEmpty { ChatPanel.shared.present(dictation: finalText) }
+                        self.finishDictationPipeline(hadError: false)
+                    }
+                    dlog("dictation timing complete destination=chat total=\(Self.elapsedString(since: pipelineStartedAt))s")
+                    return
+                }
                 let pasteDelay: Double
                 if finalText.isEmpty {
                     pasteDelay = 0
@@ -793,6 +800,12 @@ final class MenuBarController: NSObject {
                 }
             }
         }
+    }
+
+    /// The label stored with a recording and its history entry.
+    static func historyMode(_ mode: TranscriptionMode, sendsToChat: Bool) -> String {
+        if sendsToChat { return "chat" }
+        return mode == .prose ? "prose" : "command"
     }
 
     private func finishDictationPipeline(hadError: Bool) {

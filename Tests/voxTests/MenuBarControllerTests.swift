@@ -56,6 +56,12 @@ final class MenuBarControllerTests: XCTestCase {
         )
     }
 
+    func testHistoryLabelsChatDictationSeparately() {
+        XCTAssertEqual(MenuBarController.historyMode(.prose, sendsToChat: true), "chat")
+        XCTAssertEqual(MenuBarController.historyMode(.prose, sendsToChat: false), "prose")
+        XCTAssertEqual(MenuBarController.historyMode(.command, sendsToChat: false), "command")
+    }
+
     func testPasteLastWaitsForMenuAndModifierFocusToSettle() {
         XCTAssertGreaterThanOrEqual(MenuBarController.pasteLastFocusSettleDelay, 0.15)
     }

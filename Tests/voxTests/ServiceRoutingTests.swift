@@ -20,6 +20,43 @@ final class ServiceRoutingTests: XCTestCase {
         XCTAssertEqual(AppSettings.summaryProvider, .openai)
     }
 
+    func testChatFollowsDictationUnlessOverriddenAndHonorsSavedConfiguration() throws {
+        let defaults = UserDefaults.standard
+        let saved: [ServiceConfiguration.Key: String] = [
+            .openrouterChatURL: "https://custom.example/chat", .openrouterChatModel: "custom/chat",
+            .chatSystemPrompt: "Custom instructions.", .chatTimeout: "21", .chatMaxTokens: "99",
+        ]
+        let keys = ["dictationProvider", "chatProvider"] + saved.keys.map(\.settingsName)
+        let old = keys.map { defaults.object(forKey: $0) }
+        defer { for (key, value) in zip(keys, old) { defaults.set(value, forKey: key) } }
+        keys.forEach(defaults.removeObject)
+
+        AppSettings.dictationProvider = .openai
+        var route = try ChatRoute.current()
+        XCTAssertEqual(route.provider, .openai)
+        XCTAssertEqual(route.endpoint.absoluteString, ServiceConfiguration.defaultValue(.openaiChatURL))
+        XCTAssertEqual(route.model, ServiceConfiguration.defaultValue(.openaiChatModel))
+
+        AppSettings.dictationProvider = .openrouter
+        route = try ChatRoute.current()
+        XCTAssertEqual(route.provider, .openrouter)
+        XCTAssertEqual(route.model, ServiceConfiguration.defaultValue(.openrouterChatModel))
+
+        AppSettings.dictationProvider = .openai
+        defaults.set("openrouter", forKey: "chatProvider")
+        try ServiceConfiguration.save(saved)
+        route = try ChatRoute.current()
+        XCTAssertEqual(route.provider, .openrouter)
+        XCTAssertEqual(route.endpoint.absoluteString, "https://custom.example/chat")
+        XCTAssertEqual(route.model, "custom/chat")
+        XCTAssertEqual(route.systemPrompt, "Custom instructions.")
+        XCTAssertEqual(route.timeout, 21)
+        XCTAssertEqual(route.maxTokens, 99)
+
+        defaults.set("unknown", forKey: "chatProvider")
+        XCTAssertThrowsError(try ChatRoute.current(), "An invalid provider must not fall back to another one")
+    }
+
     func testOpenRouterCleanupUsesRouterEndpointModelAndCredential() async throws {
         var calls = 0
         let cleaner = makeLiveLLMCleaner(

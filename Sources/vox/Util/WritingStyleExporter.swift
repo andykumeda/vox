@@ -14,10 +14,9 @@ enum WritingStyleExporter {
         dictations: [DictationEntry],
         meetings: [TranscriptSession]
     ) -> String {
-        let prose = dictations.filter {
-            $0.mode.caseInsensitiveCompare("command") != .orderedSame
-        }
-        let commandCount = dictations.count - prose.count
+        // Shell commands and questions to a chat model do not show how the user writes.
+        let prose = dictations.filter { !["command", "chat"].contains($0.mode.lowercased()) }
+        let excludedDictations = dictations.count - prose.count
         // Remote and legacy unattributed meeting speech may belong to another
         // participant. Only explicit local-mic segments are user-authored evidence.
         let allMeetingSegments = meetings.flatMap(\.segments)
@@ -34,7 +33,7 @@ enum WritingStyleExporter {
 
         guard !texts.isEmpty else {
             return emptyGuide(
-                commandCount: commandCount,
+                excludedDictations: excludedDictations,
                 excludedMeetingSegments: excludedMeetingSegments
             )
         }
@@ -283,7 +282,7 @@ enum WritingStyleExporter {
 
         ## Evidence and scope
 
-        This guide is based only on text attributable to the Vox user: \(prose.count) raw prose dictation transcripts and \(localMeetingSegments.count) explicitly local-speaker meeting segments, totaling \(corpus.wordCount) words across \(texts.count) text units\(period.map { " from \($0)" } ?? ""). \(commandCount) command-mode dictations were excluded from voice analysis. \(excludedMeetingSegments) remote or unattributed meeting segments were excluded because they may contain other people's words. Final dictation text is used only for raw-to-final cleanup comparisons, not as the primary style corpus.
+        This guide is based only on text attributable to the Vox user: \(prose.count) raw prose dictation transcripts and \(localMeetingSegments.count) explicitly local-speaker meeting segments, totaling \(corpus.wordCount) words across \(texts.count) text units\(period.map { " from \($0)" } ?? ""). \(excludedDictations) command-mode and AI chat dictations were excluded from voice analysis. \(excludedMeetingSegments) remote or unattributed meeting segments were excluded because they may contain other people's words. Final dictation text is used only for raw-to-final cleanup comparisons, not as the primary style corpus.
 
         Sample assessment: \(sampleAssessment)
 
@@ -292,7 +291,7 @@ enum WritingStyleExporter {
     }
 
     private static func emptyGuide(
-        commandCount: Int,
+        excludedDictations: Int,
         excludedMeetingSegments: Int
     ) -> String {
         """
@@ -303,7 +302,7 @@ enum WritingStyleExporter {
 
         # Personal Writing Voice
 
-        This is an importable starter skill, but Vox does not yet have enough attributable prose to infer a personal writing style. Command-mode dictations and remote or unattributed meeting speakers are deliberately excluded from voice analysis.
+        This is an importable starter skill, but Vox does not yet have enough attributable prose to infer a personal writing style. Command-mode and AI chat dictations and remote or unattributed meeting speakers are deliberately excluded from voice analysis.
 
         ## Recommended sample size
 
@@ -315,7 +314,7 @@ enum WritingStyleExporter {
 
         ## Evidence and scope
 
-        The current history contains no attributable prose units. \(commandCount) command-mode dictations and \(excludedMeetingSegments) remote or unattributed meeting segments were excluded. No transcript excerpts are included.
+        The current history contains no attributable prose units. \(excludedDictations) command-mode and AI chat dictations and \(excludedMeetingSegments) remote or unattributed meeting segments were excluded. No transcript excerpts are included.
         """
     }
 

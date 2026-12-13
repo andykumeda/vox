@@ -75,13 +75,13 @@ public enum DictationHistoryRetention: String, CaseIterable, Sendable {
 public enum ModeOverride: String, CaseIterable, Sendable {
     case auto      // ContextDetector decides (terminal apps → command, others → prose)
     case prose     // always prose
-    case command   // always command
+    case chat      // prose formatting, delivered to the AI chat window
 
     public var displayName: String {
         switch self {
         case .auto:    return "Auto (detect by app)"
         case .prose:   return "Always prose"
-        case .command: return "Always command"
+        case .chat:    return "AI chat"
         }
     }
 }
@@ -126,6 +126,7 @@ enum AppSettings {
     private static let modelKey = "transcriptionModel"
     private static let forceProseKey = "forceProseMode"   // legacy — read for migration only
     private static let modeOverrideKey = "modeOverride"
+    private static let modeBeforeChatKey = "modeBeforeChat"
     private static let smartCleanupKey = "smartCleanupEnabled"
     private static let meetingModeKey = "meetingModeEnabled"
     private static let meetingConsentKey = "meetingConsentAcknowledged"
@@ -224,13 +225,25 @@ enum AppSettings {
                 return m
             }
             // Legacy migration: forceProseMode=true → .prose; absent or false → .auto.
-            // command override is new and has no legacy equivalent.
+            // A saved "command" override (removed in 0.8.0) lands here too: chat
+            // sends text to a model, so it is never selected on the user's behalf.
             if UserDefaults.standard.bool(forKey: forceProseKey) {
                 return .prose
             }
             return .auto
         }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: modeOverrideKey) }
+        set {
+            let current = modeOverride
+            if newValue == .chat, current != .chat {
+                UserDefaults.standard.set(current.rawValue, forKey: modeBeforeChatKey)
+            }
+            UserDefaults.standard.set(newValue.rawValue, forKey: modeOverrideKey)
+        }
+    }
+
+    /// The mode the toggle shortcut returns to when it leaves AI chat.
+    static var modeBeforeChat: ModeOverride {
+        UserDefaults.standard.string(forKey: modeBeforeChatKey).flatMap(ModeOverride.init) ?? .auto
     }
 
     static var smartCleanupEnabled: Bool {

@@ -4,8 +4,9 @@ import SwiftUI
 struct ServiceSettingsView: View {
     @AppStorage("cleanupProvider") private var cleanupProvider = "followDictation"
     @AppStorage("summaryProvider") private var summaryProvider = "followDictation"
+    @AppStorage("chatProvider") private var chatProvider = "followDictation"
     private static let serviceKeys = ServiceConfiguration.Key.allCases.filter {
-        ![.dictationProvider, .cleanupProvider, .summaryProvider, .meetingProvider].contains($0)
+        ![.dictationProvider, .cleanupProvider, .summaryProvider, .chatProvider, .meetingProvider].contains($0)
     }
     @State private var overrides: [ServiceConfiguration.Key: String] = Dictionary(
         uniqueKeysWithValues: serviceKeys.map {
@@ -20,7 +21,8 @@ struct ServiceSettingsView: View {
             Text(routingStatus).font(.caption).foregroundStyle(.secondary)
             providerPicker("Smart Cleanup", selection: $cleanupProvider)
             providerPicker("Meeting summaries", selection: $summaryProvider)
-            Text("Follow dictation provider uses its API key for text requests too. Meeting audio uses the separate meeting transcription provider below. Vox never falls back to a different provider. VOX_DICTATION_PROVIDER, VOX_CLEANUP_PROVIDER, VOX_SUMMARY_PROVIDER, and VOX_MEETING_PROVIDER override the pickers when set.")
+            providerPicker("AI chat", selection: $chatProvider)
+            Text("Follow dictation provider uses its API key for text requests too. Meeting audio uses the separate meeting transcription provider below. Vox never falls back to a different provider. VOX_DICTATION_PROVIDER, VOX_CLEANUP_PROVIDER, VOX_SUMMARY_PROVIDER, VOX_CHAT_PROVIDER, and VOX_MEETING_PROVIDER override the pickers when set.")
                 .font(.caption).foregroundStyle(.secondary)
             DisclosureGroup("API and service configuration") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -60,8 +62,9 @@ struct ServiceSettingsView: View {
             let dictation = try AppSettings.resolvedDictationProvider()
             let cleanup = try AppSettings.resolvedTextProvider(.cleanupProvider)
             let summary = try AppSettings.resolvedTextProvider(.summaryProvider)
+            let chat = try ChatRoute.current()
             let meeting = try AppSettings.resolvedMeetingProvider()
-            return "Effective: dictation \(dictation.displayName), cleanup \(cleanup.displayName), summaries \(summary.displayName), meeting audio \(meeting.displayName)."
+            return "Effective: dictation \(dictation.displayName), cleanup \(cleanup.displayName), summaries \(summary.displayName), AI chat \(chat.provider.displayName) (\(chat.model)), meeting audio \(meeting.displayName)."
         } catch { return error.localizedDescription }
     }
 

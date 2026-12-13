@@ -34,7 +34,7 @@ mkdir -p "$APP_PATH/Contents/Resources"
 cp "$BUILT_BINARY" "$APP_PATH/Contents/MacOS/$BINARY_NAME"
 cp Resources/Info.plist "$APP_PATH/Contents/Info.plist"
 cp "$ICON_SRC" "$APP_PATH/Contents/Resources/AppIcon.icns"
-cp Resources/AppIcon-Command.png "$APP_PATH/Contents/Resources/"
+cp Resources/AppIcon-Command.png Resources/AppIcon-Chat.png "$APP_PATH/Contents/Resources/"
 cp Resources/help.md "$APP_PATH/Contents/Resources/"
 
 # SwiftPM service configuration resource bundle is required at runtime.

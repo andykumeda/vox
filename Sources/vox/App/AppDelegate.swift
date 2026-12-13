@@ -12,7 +12,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `.accessory` keeps Vox out of the Dock — it's primarily a menu-bar
         // app. Settings and the meeting panel manage their own window levels.
         app.setActivationPolicy(.accessory)
+        app.mainMenu = makeMainMenu()
         app.run()
+    }
+
+    /// Vox shows no menu bar, but macOS resolves ⌘C, ⌘V and the other editing
+    /// shortcuts in its windows through the main menu.
+    static func makeMainMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let main = NSMenu()
+        main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+        return main
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

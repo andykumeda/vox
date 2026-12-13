@@ -267,7 +267,7 @@ struct SettingsView: View {
                             Text("This resets the counters and estimated cost on this Mac. Your history stays in place.")
                         }
                 }
-                Text("The estimate uses audio duration and the configured rate. Cleanup, summaries and separately billed tokens are excluded.")
+                Text("The estimate uses audio duration and the configured rate. Cleanup, AI chat, summaries and separately billed tokens are excluded.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -290,7 +290,7 @@ struct SettingsView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                Text("Auto: dictation in Terminal/iTerm/Wave/etc gets command formatting (no period, no caps, dash/NATO/control); other apps get prose with sentence punctuation. Always prose: every dictation is formatted as prose. Always command: every dictation is formatted as a shell command. The mode-toggle hotkey switches directly between Always prose and Always command.")
+                Text("Auto: dictation in Terminal/iTerm/Wave/etc gets command formatting (no period, no caps, dash/NATO/control); other apps get prose with sentence punctuation. Always prose: every dictation is formatted as prose. AI chat: dictation opens in a chat window where you can edit it, then press Return to send it to the AI chat provider above. The mode-toggle hotkey switches AI chat on and off.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Smart Cleanup (prose mode): apply spoken corrections and refine punctuation", isOn: Binding(

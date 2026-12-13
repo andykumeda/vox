@@ -12,7 +12,7 @@ Hold **Fn** (default) and speak. Release to transcribe.
 Switch trigger to **tap-to-toggle** in Settings → Hotkeys if you prefer one-tap-start, one-tap-stop.
 A start sound plays before the microphone opens; a stop sound plays after you release. Vox prepares the start cue silently after launch to reduce the first-recording delay. Bluetooth output can still take time to wake. Change or silence either cue in Settings → Sounds. Empty recordings are skipped before transcription when no sustained speech activity is detected; scattered clicks do not count as a speech run.
 Choose Settings → Microphone to pin dictation to a specific input device. While Vox runs, it keeps that mic as the macOS default input through output changes and device reconnects, and will not fall back to Bluetooth. When the preferred mic disconnects, Vox temporarily uses the built-in microphone, shows a notice in the menu and tooltip, shows the active built-in microphone as “automatic” in the Settings Input picker, and restores the preferred mic when it reconnects. If a USB mic returns with a changed port-dependent UID, Vox recognizes a single input with the same manufacturer, model, and audio interface; if multiple inputs match, choose the intended microphone again. If no built-in mic is available, recording fails safely. If another app leaves its writable macOS input level below 70%, Vox restores it to 75% before recording; normal levels and devices without software volume controls are unchanged.
-OpenRouter keys are available at [openrouter.ai/keys](https://openrouter.ai/keys) and are stored separately in macOS Keychain. Smart Cleanup and meeting summaries default to **Follow dictation provider**, so choosing OpenRouter also routes those text requests through OpenRouter. You can explicitly override either text service to OpenAI or OpenRouter. Vox never silently switches providers after a failure.
+OpenRouter keys are available at [openrouter.ai/keys](https://openrouter.ai/keys) and are stored separately in macOS Keychain. Smart Cleanup, meeting summaries and AI chat default to **Follow dictation provider**, so choosing OpenRouter also routes those text requests through OpenRouter. You can explicitly override each text service to OpenAI or OpenRouter. Vox never silently switches providers after a failure.
 
 Dictation uses `gpt-4o-transcribe` by default for accuracy; choose a model preset or configure a custom model in Settings.
 
@@ -23,7 +23,21 @@ Settings includes API/service configuration for endpoints, models, timeouts, ser
 - **Prose** — natural sentences, capitalized, with terminal punctuation. Default for most apps. Uses digits for times, small-number ranges (`around four or five` → `around 4 or 5`), exact prices, measurements, and option labels (`$5`, `3 hours`, `1 TB`, `option 1`), while keeping approximate prices idiomatic (`a few hundred dollars`, not `a few $100`). Bare times at a clause end also use digits (`meet at four` → `meet at 4`). Standalone quantities of at least five digits use comma grouping (`300000` → `300,000`). Small ordinary counts remain words (`three apples`). Spoken digit sequences remain separate (`testing one two three` → `Testing 1 2 3.`); they are never added together. Letter-spelled number output such as `F-I-F-T-Y feet` is normalized to `50 feet`. Very large number phrases stay as words when they cannot be converted safely. Empty short toggles are rejected before transcription.
 - Prose formatting does not start a sentence with `And`: `. And then …` becomes `, and then …`, and a leading `And` before a full sentence is removed. Smart Cleanup also rejects a newly introduced sentence-initial `And`.
 - **Command** — shell-command formatting, including spoken punctuation, numbers, and suffix keys; no automatic capitalization or trailing period. Auto-selected when the focused app is a terminal (Terminal, iTerm, Wave, etc.).
-Press your **Mode toggle** hotkey (default `⌃⌥M`) to switch directly between Always prose and Always command. Choose Auto again in Settings → Mode when you want app-based detection.
+- **AI chat** — dictation opens in a chat window instead of being pasted. See below.
+
+Press your **Mode toggle** hotkey (default `⌃⌥M`) to turn AI chat on. Press it again to return to the mode you were using. Settings → Mode has the same choices: Auto, Always prose and AI chat.
+
+## AI chat
+
+Turn on **AI chat** and dictate a question. Your words appear in a small chat window, where you can edit them before pressing **Return** to send. The reply appears in the same window. Continue by speaking or typing.
+
+- **Return** sends, **Shift-Return** adds a line and **Escape** closes the window.
+- Use the stop button to end a reply early and keep the text received so far. If a request fails, **Try Again** sends the same conversation again.
+- While the chat window has the keyboard, dictation goes to its message field in every mode.
+- Closing the window keeps the conversation. Click **New chat** (the pencil) or quit Vox to clear it. Conversations are never saved to disk, but your dictated words are kept in dictation history, labeled `chat`.
+- Speech is formatted as prose. Spoken edits such as **scratch that** work when Smart Cleanup is on. The cleanup model is skipped, because you can edit the text before sending it.
+
+The bottom of the window shows the model and provider your messages go to. Choose the provider under Settings → Text providers → **AI chat**. Under **API and service configuration**, change the model with `openaiChatModel` or `openrouterChatModel`, its instructions with `chatSystemPrompt`, and the longest reply with `chatMaxTokens`. AI chat is billed by that provider and is not part of Vox's usage estimate.
 
 ## Smart Cleanup and spoken edits
 
@@ -162,7 +176,7 @@ without a summary.
 
 Settings → Hotkeys lets you rebind:
 - **Record dictation** (default Fn, press-and-hold).
-- **Toggle mode** (default `⌃⌥M`, tap).
+- **Toggle mode** (default `⌃⌥M`, tap — turns AI chat on, or returns to the previous mode).
 - **Meeting panel** (default `⇧⌘M`, tap — toggles the floating Meeting panel).
 - **Paste last transcription** (disabled by default — pick a combo to enable).
   Re-pastes the most recent dictation into the focused app. Also available
@@ -181,7 +195,7 @@ Dashboard → Home shows recent dictations. **Raw vs final** appears only when t
 
 Dictation and meeting history are encrypted locally with a key in macOS Keychain. Settings → **Dictation history** controls dictation retention (Forever, 1 year, 90 days, or 30 days). Vox checks for expired dictations on save, launch, activation, wake, calendar day changes and when you change this setting. Shortening retention can remove older dictations immediately. These choices do not delete saved meeting transcripts; delete meetings in the Meeting view when needed.
 
-Dictation audio goes to OpenAI directly, or through OpenRouter to OpenAI when selected. Meeting audio goes to the selected transcription provider; optional summaries and Smart Cleanup send text to their configured providers, following the dictation provider by default. Local encryption does not control provider retention. The dictionary, style files, copied text, and exported meeting files remain ordinary readable data. Copying only encrypted history files to a different Mac does not copy their Keychain encryption key.
+Dictation audio goes to OpenAI directly, or through OpenRouter to OpenAI when selected. Meeting audio goes to the selected transcription provider; optional summaries and Smart Cleanup send text to their configured providers, following the dictation provider by default. AI chat sends the conversation to its configured provider each time you press Return. Local encryption does not control provider retention. The dictionary, style files, copied text, and exported meeting files remain ordinary readable data. Copying only encrypted history files to a different Mac does not copy their Keychain encryption key.
 
 Settings → **Paste behavior** keeps the latest transcription on the clipboard by default. If you turn this off, Vox restores the previous clipboard text after local paste only when no other app has changed the clipboard. Remote insertion keeps the transcription on the clipboard because synchronization can take longer.
 
@@ -250,7 +264,7 @@ Service configuration edits use **Save service configuration**. Restart Vox afte
 
 The iOS host also has dictation and cleanup provider controls, separate provider keys, and service settings. Its experimental App Intent continues to bypass Smart Cleanup. Generic iOS compilation does not verify physical-device permissions or keyboard insertion.
 
-Provider environment overrides are `VOX_DICTATION_PROVIDER`, `VOX_CLEANUP_PROVIDER`, `VOX_SUMMARY_PROVIDER`, and `VOX_MEETING_PROVIDER`. Text providers accept `followDictation`, `openai`, or `openrouter`; dictation accepts `openai` or `openrouter`. Meeting audio accepts `deepgram`, `openai`, `openrouter`, or the documented `automatic` startup selection (Deepgram when its key is configured, otherwise OpenAI). This startup policy never switches providers in response to a request failure.
+Provider environment overrides are `VOX_DICTATION_PROVIDER`, `VOX_CLEANUP_PROVIDER`, `VOX_SUMMARY_PROVIDER`, `VOX_CHAT_PROVIDER`, and `VOX_MEETING_PROVIDER`. Text providers accept `followDictation`, `openai`, or `openrouter`; dictation accepts `openai` or `openrouter`. Meeting audio accepts `deepgram`, `openai`, `openrouter`, or the documented `automatic` startup selection (Deepgram when its key is configured, otherwise OpenAI). This startup policy never switches providers in response to a request failure.
 
 ## Recording starts but no text appears
 

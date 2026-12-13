@@ -8,6 +8,7 @@ public enum ServiceConfiguration {
         case cleanupProvider
         case meetingProvider
         case summaryProvider
+        case chatProvider
         case miniDictationModel
         case whisperDictationModel
         case temperature
@@ -28,6 +29,9 @@ public enum ServiceConfiguration {
         case openrouterCleanupModel
         case openaiSummaryModel
         case openrouterSummaryModel
+        case openaiChatModel
+        case openrouterChatModel
+        case chatSystemPrompt
         case meetingModel
         case openrouterMeetingModel
         case openrouterMeetingProviderOptions
@@ -40,11 +44,13 @@ public enum ServiceConfiguration {
         case dictationTimeoutPadding
         case cleanupTimeout
         case summaryTimeout
+        case chatTimeout
         case meetingTimeout
         case deepgramTimeout
         case cleanupMaxTokens
         case summaryMaxTokens
         case summaryMaxCharacters
+        case chatMaxTokens
         case miniUSDPerMinute
         case fullUSDPerMinute
         case whisperUSDPerMinute
@@ -59,7 +65,7 @@ public enum ServiceConfiguration {
         }
         public var settingsName: String {
             switch self {
-            case .dictationProvider, .cleanupProvider, .summaryProvider, .meetingProvider: return rawValue
+            case .dictationProvider, .cleanupProvider, .summaryProvider, .chatProvider, .meetingProvider: return rawValue
             default: return "service." + rawValue
             }
         }
@@ -79,11 +85,13 @@ public enum ServiceConfiguration {
             case .dictationTimeoutPadding: return true
             case .cleanupTimeout: return true
             case .summaryTimeout: return true
+            case .chatTimeout: return true
             case .meetingTimeout: return true
             case .deepgramTimeout: return true
             case .cleanupMaxTokens: return true
             case .summaryMaxTokens: return true
             case .summaryMaxCharacters: return true
+            case .chatMaxTokens: return true
             case .miniUSDPerMinute: return true
             case .fullUSDPerMinute: return true
             case .whisperUSDPerMinute: return true
@@ -128,7 +136,7 @@ public enum ServiceConfiguration {
             guard DictationProvider(rawValue: value) != nil else { throw InvalidValue(key: key) }
         } else if key == .meetingProvider {
             guard ["automatic", "deepgram", "openai", "openrouter"].contains(value) else { throw InvalidValue(key: key) }
-        } else if key == .cleanupProvider || key == .summaryProvider {
+        } else if key == .cleanupProvider || key == .summaryProvider || key == .chatProvider {
             guard value == "followDictation" || DictationProvider(rawValue: value) != nil else { throw InvalidValue(key: key) }
         } else if key == .openrouterMeetingProviderOptions {
             guard let data = value.data(using: .utf8),
