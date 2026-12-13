@@ -1,31 +1,51 @@
 # Vox Handoff
 
+## Network cache privacy fix — 0.8.1 / 125 (2026-12-12)
+
+- Vox now runs without a URL cache. Earlier versions let macOS save recent
+  provider requests and replies unencrypted in
+  `~/Library/Caches/com.andykumeda.vox`. These could include API keys, dictated
+  text and meeting audio. Smart Cleanup, summaries and meeting transcription
+  were affected. Dictation transcription already used an uncached session.
+- `URLCache.disableShared()` is the first call in `main()`. It deletes what
+  earlier versions saved and covers every session in the app, so new provider
+  clients need nothing extra. The iPhone app makes the same call.
+- A Mac is cleaned when 0.8.1 first starts on it. The MacBook keeps its old
+  cache until then.
+- Verified: 664 Swift tests, seven dictation fixtures and an unsigned build of
+  both iPhone targets. In a separate program with fake secrets, the same calls
+  removed every key, request and reply from the raw cache files, and later
+  requests saved nothing. Starting 0.8.1 on AKsMini left only an empty cache
+  database. The signed build keeps the previous designated requirement. Startup
+  reported microphone permission, hotkey startup and Accessibility trust.
+- Not verified: the iPhone app on a device, and a Sparkle upgrade. The MacBook
+  was last verified on build 121.
+- DMG length 3,036,716 bytes, SHA-256
+  `8dea67b6760bfcd4f7bab1c9f6d34963a14aeeec614be3fbf56047563a31082c`.
+  See the [release](https://github.com/andykumeda/vox/releases/tag/v0.8.1).
+
 ## AI chat replaces command mode — 0.8.0 / 124 (2026-12-12)
 
 - Settings → Mode and the mode-toggle hotkey offer **AI chat** in place of
   Always command. Dictation opens in a floating chat window as an editable
   draft. Return sends the conversation to the provider and model configured for
   AI chat. The code is in `Sources/vox/Chat/`. Auto still formats dictation in
-  terminals as commands.
+  terminals as commands. The user asked to keep this.
 - A saved Always command setting becomes Auto, or Always prose where the older
   force-prose setting is on. It never turns chat on, because chat sends text to
   a model.
 - Chat sends `max_completion_tokens` and no temperature. Newer OpenAI models
   reject `max_tokens` and custom temperatures.
-- Chat uses an ephemeral URL session and its window opts out of macOS state
-  restoration, so conversations stay off the disk. **Known issue, older than
-  0.8.0:** Smart Cleanup, summaries and meeting transcription use the shared URL
-  session. Its cache can keep the latest response unencrypted in
-  `~/Library/Caches/com.andykumeda.vox`.
+- The chat window opts out of macOS state restoration, which can otherwise save
+  a picture of the conversation to disk.
 - Verified: 664 Swift tests in debug and release builds, seven dictation
   fixtures and an unsigned build of both iPhone targets. A local streaming
   server covered partial replies, Stop and a refused connection. OpenRouter's
   HTTP 401 for an invalid key was reported correctly. The signed build runs on
   AKsMini with the previous designated requirement, microphone permission,
   hotkey startup and Accessibility trust.
-- Not verified: a physical Fn dictation into the chat window, a reply using a
-  saved API key, and a Sparkle upgrade. The MacBook was last verified on build
-  121.
+- A physical Fn dictation on AKsMini later reached the chat window, and
+  OpenRouter returned a complete reply in 1.7 seconds according to `vox.log`.
 - DMG length 3,035,669 bytes, SHA-256
   `3acbfb483d958c1f4c83bd248668d254a89bae2120b2e04285123d7a65b0a68f`.
   See the [release](https://github.com/andykumeda/vox/releases/tag/v0.8.0).
