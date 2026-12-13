@@ -61,16 +61,13 @@ enum ChatError: LocalizedError {
     }
 }
 
-/// The shared session can leave the latest reply unencrypted in its disk cache.
-let chatSession = URLSession(configuration: .ephemeral)
-
 /// Sends the conversation to one configured chat-completions service and passes
 /// reply text to `onText` as it arrives. Throws unless the reply is complete.
 func streamChatReply(
     to messages: [ChatMessage],
     route: ChatRoute,
     apiKey: String?,
-    session: URLSession = chatSession,
+    session: URLSession = .shared,
     onText: @MainActor (String) -> Void
 ) async throws {
     let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

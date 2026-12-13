@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var meetingRecovery: MeetingRecoveryScheduler?
 
     static func main() {
+        URLCache.disableShared()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

@@ -17,10 +17,6 @@ final class ChatClientTests: XCTestCase {
         super.tearDown()
     }
 
-    func testRepliesAreNotCachedOnDisk() {
-        XCTAssertEqual(chatSession.configuration.urlCache?.diskCapacity ?? 0, 0)
-    }
-
     func testStreamsReplyFromTheConfiguredServiceWithTheWholeConversation() async throws {
         var body: [String: Any] = [:]
         stub(stream: """

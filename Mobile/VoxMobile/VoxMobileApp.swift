@@ -6,6 +6,10 @@ struct VoxMobileApp: App {
     @StateObject private var coordinator = MobileDictationCoordinator.shared
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        URLCache.disableShared()
+    }
+
     var body: some Scene {
         WindowGroup {
             MobileRootView(coordinator: coordinator)

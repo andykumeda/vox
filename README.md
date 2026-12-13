@@ -318,6 +318,9 @@ instructions to the configured cleanup provider. AI chat sends the conversation 
 Return. These text services follow the dictation provider by default. Local history encryption does not change provider
 processing or retention.
 
+Vox runs without a network cache, so macOS does not save provider requests or
+replies to disk.
+
 Transcript history uses authenticated AES-256-GCM encryption with a per-install
 key in Keychain. Copying only the encrypted files to another Mac does not
 transfer that key. Dictionary and style files, exported text, clipboard contents,
